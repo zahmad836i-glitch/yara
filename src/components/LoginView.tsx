@@ -1,60 +1,267 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, KeyRound, Mic } from 'lucide-react';
+import {
+  ArrowRight,
+  Crown,
+  Globe,
+  KeyRound,
+  Languages,
+  Loader2,
+  Mail,
+  ShieldAlert,
+  UserPlus,
+} from 'lucide-react';
 import { FormEvent, useState } from 'react';
-import { GOOGLE_LOCAL_ACCOUNTS } from '../data/seedData';
+import { AVATAR_PRESETS, COUNTRY_OPTIONS, LANGUAGE_OPTIONS } from '../data/seedData';
+import { auth, signInWithGooglePopup, signInWithGoogleRedirect, signOutFirebase } from '../firebase';
+import {
+  claimDeviceSessionInFirestore,
+  FetchedUserBundle,
+  fetchFirebaseUserBundle,
+  resolveFreeYamiUidFromFirestore,
+  SyncedUserExtras,
+  syncUserToFirestore,
+} from '../services/firestoreSync';
 import { UserProfile } from '../types';
 import {
-  allocateNewUserUid,
+  applyOfficialGrantsForUser,
   authenticateWithUidAndPassword,
+  createNewUidAccount,
+  deriveYamiUidFromAuthUid,
   findUidDirectoryAccountByEmail,
+  issueFreshLocalDeviceSessionId,
   upsertUidDirectoryAccount,
 } from '../utils/storage';
+import { calculateVipLevel } from '../utils/vip';
 import { AvatarBadge } from './AvatarBadge';
 
-interface LoginViewProps {
-  onLogin: (user: UserProfile) => void;
+export interface LoginSuccessOptions {
+  sessionId?: string;
+  claimPromise?: Promise<void>;
+  extras?: SyncedUserExtras;
 }
 
-export function LoginView({ onLogin }: LoginViewProps) {
-  const [activeMode, setActiveMode] = useState<'none' | 'google' | 'uid'>('none');
+interface LoginViewProps {
+  onLogin: (user: UserProfile, options?: LoginSuccessOptions) => void;
+  logoutNotice?: string | null;
+  onAuthBusyChange?: (busy: boolean) => void;
+}
+
+const NEW_USER_WELCOME_COINS = 2_000_000;
+
+export interface FirebaseAuthSummary {
+  uid: string;
+  email?: string | null;
+  displayName?: string | null;
+  photoURL?: string | null;
+}
+
+export async function fetchRemoteBundleSafe(
+  authUid: string
+): Promise<
+  | { status: 'found'; bundle: FetchedUserBundle }
+  | { status: 'missing' }
+  | { status: 'timeout' }
+> {
+  try {
+    return await Promise.race([
+      fetchFirebaseUserBundle(authUid)
+        .then((bundle) =>
+          bundle ? ({ status: 'found', bundle } as const) : ({ status: 'missing' } as const)
+        )
+        .catch(() => ({ status: 'timeout' } as const)),
+      new Promise<{ status: 'timeout' }>((resolve) =>
+        window.setTimeout(() => resolve({ status: 'timeout' }), 8000)
+      ),
+    ]);
+  } catch {
+    return { status: 'timeout' };
+  }
+}
+
+export function buildProfileFromFirebaseUser(
+  fbUser: FirebaseAuthSummary,
+  overrideUid?: string
+): UserProfile {
+  const existingLocalByEmail = findUidDirectoryAccountByEmail(fbUser.email || undefined);
+  const matchedLocal =
+    existingLocalByEmail && (!existingLocalByEmail.authUid || existingLocalByEmail.authUid === fbUser.uid)
+      ? existingLocalByEmail
+      : undefined;
+  const newUid = overrideUid || (matchedLocal ? matchedLocal.uid : deriveYamiUidFromAuthUid(fbUser.uid));
+
+  const totalRecharged = matchedLocal?.totalRecharged ?? 0;
+  const vipLevel = calculateVipLevel(totalRecharged, newUid);
+
+  return {
+    id: `usr-${newUid}`,
+    uid: newUid,
+    authUid: fbUser.uid,
+    name: fbUser.displayName?.trim() || matchedLocal?.name || `Aurevo ${newUid}`,
+    avatar: fbUser.photoURL || matchedLocal?.avatar || 'violet-rose',
+    isGuest: false,
+    isVip: vipLevel > 0,
+    vipLevel,
+    totalRecharged,
+    charm: matchedLocal?.charm ?? 0,
+    email: fbUser.email || matchedLocal?.email,
+    coins: matchedLocal ? matchedLocal.coins : NEW_USER_WELCOME_COINS,
+    diamonds: matchedLocal ? matchedLocal.diamonds : 0,
+    gems: matchedLocal?.gems ?? 0,
+    level: matchedLocal?.level ?? 0,
+    xp: 0,
+    totalSentCoins: 0,
+    claimedLevelRewards: [],
+    followers: 0,
+    following: 0,
+    bio: 'AUREVO — The World in One Room.',
+    country: 'Global',
+    language: 'English',
+  };
+}
+
+export function LoginView({ onLogin, logoutNotice, onAuthBusyChange }: LoginViewProps) {
+  const [activeMode, setActiveMode] = useState<'none' | 'uid' | 'register'>('none');
   const [uidInput, setUidInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
-  const [customGoogleName, setCustomGoogleName] = useState('');
-  const [customGoogleEmail, setCustomGoogleEmail] = useState('');
+  const [regName, setRegName] = useState('');
+  const [regEmailOrPhone, setRegEmailOrPhone] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regAvatar, setRegAvatar] = useState(AVATAR_PRESETS[0].id);
+  const [regLanguage, setRegLanguage] = useState(LANGUAGE_OPTIONS[0].code);
+  const [regCountry, setRegCountry] = useState(COUNTRY_OPTIONS[0].code);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const createNewGmailProfile = (
-    name: string,
-    avatar: string,
-    email?: string
-  ): UserProfile => {
-    const existing = findUidDirectoryAccountByEmail(email);
-    if (existing) {
-      return existing;
-    }
+  const handleGoogleSignIn = async () => {
+    if (googleLoading) return;
+    setErrorMsg('');
+    setGoogleLoading(true);
+    onAuthBusyChange?.(true);
+    let redirecting = false;
+    try {
+      const fbUser = await signInWithGooglePopup();
+      const sessionId = issueFreshLocalDeviceSessionId();
+      const remoteResult = await fetchRemoteBundleSafe(fbUser.uid);
 
-    const newUid = allocateNewUserUid();
-    const profile: UserProfile = {
-      id: `usr-${newUid}`,
-      uid: newUid,
-      name: name.trim(),
-      avatar,
-      isGuest: false,
-      isVip: false,
-      vipLevel: 0,
-      totalRecharged: 0,
-      email,
-      password: '1234',
-      coins: 500000,
-      diamonds: 0,
-      level: 0,
-      xp: 0,
-      followers: 0,
-      following: 0,
-      bio: 'Dil se awaaz, raat ki mehfil aur behtareen dosti.',
-    };
-    upsertUidDirectoryAccount(profile);
-    return profile;
+      if (remoteResult.status === 'found') {
+        const { user: existingRemote, extras } = remoteResult.bundle;
+        const existingVipLevel = calculateVipLevel(
+          existingRemote.totalRecharged ?? 0,
+          existingRemote.uid
+        );
+        const baseMerged: UserProfile = {
+          ...existingRemote,
+          authUid: fbUser.uid,
+          email: fbUser.email || existingRemote.email,
+          name: fbUser.displayName || existingRemote.name,
+          avatar: fbUser.photoURL || existingRemote.avatar,
+          isVip: existingVipLevel > 0,
+          vipLevel: existingVipLevel,
+          language: existingRemote.language || regLanguage,
+          country: existingRemote.country || regCountry,
+        };
+        const { user: merged, grantTx } = applyOfficialGrantsForUser(
+          baseMerged,
+          existingRemote.claimedGrants
+        );
+        const nextExtras: SyncedUserExtras = grantTx
+          ? {
+              ...extras,
+              walletTransactions: [
+                grantTx,
+                ...(extras.walletTransactions ?? []).filter((tx) => tx.id !== grantTx.id),
+              ].slice(0, 30),
+            }
+          : extras;
+        upsertUidDirectoryAccount(merged);
+        const claimPromise = syncUserToFirestore(merged, fbUser.uid, {
+          activeSessionId: sessionId,
+          walletTransactions: grantTx ? nextExtras.walletTransactions : undefined,
+        })
+          .then((res) => {
+            if (res.status === 'skipped') {
+              return claimDeviceSessionInFirestore(fbUser.uid, merged.uid, sessionId).catch(() => {});
+            }
+          })
+          .catch(() =>
+            claimDeviceSessionInFirestore(fbUser.uid, merged.uid, sessionId).catch(() => {})
+          );
+        await Promise.race([
+          claimPromise,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 3500)),
+        ]);
+        onLogin(merged, { sessionId, claimPromise, extras: nextExtras });
+        return;
+      }
+
+      if (remoteResult.status === 'timeout') {
+        setErrorMsg('Slow network connection. Please tap Sign In again.');
+        return;
+      }
+
+      const seedProfile = buildProfileFromFirebaseUser(fbUser);
+      seedProfile.language = regLanguage;
+      seedProfile.country = regCountry;
+      const resolvedUid = await resolveFreeYamiUidFromFirestore(seedProfile.uid, fbUser.uid);
+      const baseFreshProfile =
+        resolvedUid === seedProfile.uid
+          ? seedProfile
+          : {
+              ...buildProfileFromFirebaseUser(fbUser, resolvedUid),
+              language: regLanguage,
+              country: regCountry,
+            };
+      const { user: freshProfile, grantTx: freshGrantTx } =
+        applyOfficialGrantsForUser(baseFreshProfile);
+      upsertUidDirectoryAccount(freshProfile);
+      const claimPromise = syncUserToFirestore(freshProfile, fbUser.uid, {
+        activeSessionId: sessionId,
+        walletTransactions: freshGrantTx ? [freshGrantTx] : undefined,
+      })
+        .then((res) => {
+          if (res.status === 'skipped') {
+            return claimDeviceSessionInFirestore(fbUser.uid, freshProfile.uid, sessionId).catch(
+              () => {}
+            );
+          }
+        })
+        .catch(() =>
+          claimDeviceSessionInFirestore(fbUser.uid, freshProfile.uid, sessionId).catch(() => {})
+        );
+      await Promise.race([
+        claimPromise,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 3500)),
+      ]);
+      onLogin(freshProfile, {
+        sessionId,
+        claimPromise,
+        extras: freshGrantTx ? { walletTransactions: [freshGrantTx] } : undefined,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+      if (
+        msg.includes('popup-blocked') ||
+        msg.includes('operation-not-supported-in-this-environment')
+      ) {
+        try {
+          redirecting = true;
+          await signInWithGoogleRedirect();
+          return;
+        } catch {
+          redirecting = false;
+          setErrorMsg('Popup blocked! Please allow popups and tap Google Sign-In again.');
+        }
+      } else if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
+        setErrorMsg('Google Sign-In popup was closed before completing.');
+      } else {
+        setErrorMsg('Could not sign in with Google. Please try again.');
+      }
+    } finally {
+      if (!redirecting) {
+        onAuthBusyChange?.(false);
+        setGoogleLoading(false);
+      }
+    }
   };
 
   const handleUidLoginSubmit = (e: FormEvent) => {
@@ -64,37 +271,58 @@ export function LoginView({ onLogin }: LoginViewProps) {
       setErrorMsg(res.error || 'Could not log in.');
       return;
     }
+    if (auth.currentUser && res.user.authUid !== auth.currentUser.uid) {
+      void signOutFirebase().catch(() => {});
+    }
+    const { user: grantedUser, grantTx } = applyOfficialGrantsForUser(res.user);
+    upsertUidDirectoryAccount(grantedUser);
     setErrorMsg('');
-    onLogin(res.user);
+    const sessionId = issueFreshLocalDeviceSessionId();
+    onLogin(grantedUser, {
+      sessionId,
+      extras: grantTx ? { walletTransactions: [grantTx] } : undefined,
+    });
   };
 
-  const handleGooglePreset = (account: (typeof GOOGLE_LOCAL_ACCOUNTS)[number]) => {
-    onLogin(createNewGmailProfile(account.name, account.avatar, account.email));
-  };
-
-  const handleCustomGoogleSubmit = (e: FormEvent) => {
+  const handleCreateAccountSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const cleanedName = customGoogleName.trim();
-    if (!cleanedName) {
-      setErrorMsg('Enter your name for your Gmail Zariya account.');
+    const res = createNewUidAccount({
+      name: regName,
+      password: regPassword,
+      initialCoins: NEW_USER_WELCOME_COINS,
+    });
+    if (res.error || !res.user) {
+      setErrorMsg(res.error || 'Could not create account.');
       return;
     }
-    const email =
-      customGoogleEmail.trim() ||
-      `${cleanedName.toLowerCase().replace(/\s+/g, '.')}@gmail.com`;
+    const configuredUser: UserProfile = {
+      ...res.user,
+      avatar: regAvatar,
+      language: regLanguage,
+      country: regCountry,
+      email: regEmailOrPhone.includes('@') ? regEmailOrPhone.trim() : undefined,
+      bio: `${regCountry} · ${regLanguage} · AUREVO Member`,
+    };
+    const { user: grantedUser, grantTx } = applyOfficialGrantsForUser(configuredUser);
+    upsertUidDirectoryAccount(grantedUser);
     setErrorMsg('');
-    onLogin(createNewGmailProfile(cleanedName, 'fuchsia-amber', email));
+    const sessionId = issueFreshLocalDeviceSessionId();
+    onLogin(grantedUser, {
+      sessionId,
+      extras: grantTx ? { walletTransactions: [grantTx] } : undefined,
+    });
   };
 
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#0F0A1E] px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-[#09090C] px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] text-[#F7F4EC]">
+      {/* Obsidian & Gold Aura Backdrop */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-violet-700/25 blur-[120px]"
+        className="pointer-events-none absolute -top-28 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[#F5CF74]/15 blur-[140px]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 right-1/4 h-80 w-80 rounded-full bg-pink-600/20 blur-[110px]"
+        className="pointer-events-none absolute -bottom-28 right-1/4 h-80 w-80 rounded-full bg-[#B6821E]/18 blur-[130px]"
       />
 
       <motion.div
@@ -103,124 +331,112 @@ export function LoginView({ onLogin }: LoginViewProps) {
         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-md"
       >
-        <div className="mb-7 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#7C3AED] to-[#EC4899] shadow-xl shadow-purple-700/30">
-            <Mic className="h-8 w-8 text-white" />
+        {/* AUREVO Crown Crest Hero */}
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-3xl border border-amber-400/45 bg-gradient-to-br from-[#231B0E] via-[#131217] to-[#09090C] shadow-[0_0_45px_rgba(245,207,116,0.22)]">
+            <Crown className="h-10 w-10 text-[#F5CF74] drop-shadow-[0_4px_16px_rgba(245,207,116,0.45)]" />
           </div>
-          <h1 className="font-display text-5xl font-extrabold tracking-tight text-white">
-            ZARIYA
+
+          <h1 className="aurevo-gold-text font-display text-5xl font-extrabold tracking-tight">
+            AUREVO
           </h1>
-          <p className="mt-2 bg-gradient-to-r from-violet-300 via-pink-300 to-rose-300 bg-clip-text text-base font-semibold text-transparent">
-            Live Voice Party Room
+          <p className="mt-1 font-display text-sm font-bold tracking-[0.14em] text-[#F5CF74] uppercase">
+            The World in One Room.
           </p>
-          <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-slate-300/80">
-            Mehfil-e-Shayari, Music aur Late Night Gupshup — apni awaaz se duniya jodo.
+          <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-amber-100/65">
+            Connect · Party · Belong — 16-Seat Global Voice Rooms, Luxury Gifts &amp; Real Friends.
           </p>
         </div>
 
-        <div className="glass-surface rounded-3xl p-6 shadow-2xl">
-          <div className="space-y-2.5">
-            {/* Gmail / Google New User Login */}
+        {logoutNotice && (
+          <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-left text-xs font-medium text-amber-100 shadow-lg backdrop-blur-md">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#F5CF74]" />
+            <p className="leading-relaxed">{logoutNotice}</p>
+          </div>
+        )}
+
+        <div className="aurevo-gold-border rounded-3xl bg-[#131217]/95 p-5 shadow-2xl sm:p-6">
+          {/* Quick Language Selector Bar */}
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0D0C10] px-3 py-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-200/80">
+              <Languages className="h-3.5 w-3.5 text-[#F5CF74]" />
+              <span>Language</span>
+            </span>
+            <select
+              aria-label="Select Language"
+              value={regLanguage}
+              onChange={(e) => setRegLanguage(e.target.value)}
+              className="rounded-lg bg-[#191720] px-2.5 py-1 text-xs font-bold text-[#F5CF74] focus:outline-none"
+            >
+              {LANGUAGE_OPTIONS.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.flag} {lang.nativeLabel}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-3">
+            {/* Google Sign-In */}
             <button
               type="button"
-              onClick={() => {
-                setActiveMode(activeMode === 'google' ? 'none' : 'google');
-                setErrorMsg('');
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-3 rounded-2xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 shadow-sm transition-transform active:scale-[0.98] hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400"
+              onClick={handleGoogleSignIn}
+              disabled={googleLoading}
+              className="aurevo-gold-btn flex min-h-[48px] w-full items-center justify-center gap-3 rounded-2xl px-5 py-3 text-sm font-extrabold shadow-lg shadow-amber-500/20 transition-transform active:scale-[0.98] disabled:opacity-70"
             >
-              <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                />
-              </svg>
-              <span>Continue with Gmail (Get 500,000 Coins)</span>
-            </button>
-
-            <AnimatePresence initial={false}>
-              {activeMode === 'google' && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="overflow-hidden"
-                >
-                  <div className="space-y-2 rounded-2xl border border-white/10 bg-[#140D28] p-3">
-                    <p className="px-1 text-xs font-medium text-slate-300">
-                      New Gmail login starts at Level 0 with 500,000 Coins
-                    </p>
-                    {GOOGLE_LOCAL_ACCOUNTS.map((acc) => (
-                      <button
-                        key={acc.email}
-                        type="button"
-                        onClick={() => handleGooglePreset(acc)}
-                        className="flex min-h-[46px] w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/10"
-                      >
-                        <AvatarBadge name={acc.name} avatarId={acc.avatar} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold text-white">{acc.name}</div>
-                          <div className="truncate text-xs text-slate-400">{acc.email}</div>
-                        </div>
-                        <ArrowRight className="h-4 w-4 shrink-0 text-pink-400" />
-                      </button>
-                    ))}
-
-                    <form
-                      onSubmit={handleCustomGoogleSubmit}
-                      className="space-y-2 border-t border-white/10 pt-2.5"
-                    >
-                      <input
-                        type="text"
-                        value={customGoogleName}
-                        onChange={(e) => setCustomGoogleName(e.target.value)}
-                        placeholder="Or enter your Name"
-                        className="min-h-[40px] w-full rounded-xl border border-white/15 bg-[#1A1233] px-3 text-xs text-white placeholder:text-slate-500 focus:border-pink-400 focus:outline-none"
-                      />
-                      <input
-                        type="email"
-                        value={customGoogleEmail}
-                        onChange={(e) => setCustomGoogleEmail(e.target.value)}
-                        placeholder="Gmail address (optional)"
-                        className="min-h-[40px] w-full rounded-xl border border-white/15 bg-[#1A1233] px-3 text-xs text-white placeholder:text-slate-500 focus:border-pink-400 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        className="min-h-[40px] w-full rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] text-xs font-bold text-white"
-                      >
-                        Login with Gmail
-                      </button>
-                    </form>
-                  </div>
-                </motion.div>
+              {googleLoading ? (
+                <Loader2 className="h-5 w-5 animate-spin text-[#09090C]" />
+              ) : (
+                <Mail className="h-4 w-4" />
               )}
-            </AnimatePresence>
-
-            {/* UID & Password Login */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveMode(activeMode === 'uid' ? 'none' : 'uid');
-                setErrorMsg('');
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-pink-400/35 bg-pink-500/15 px-5 py-3 text-sm font-semibold text-pink-100 transition-colors hover:bg-pink-500/25 active:scale-[0.98]"
-            >
-              <KeyRound className="h-4 w-4 text-pink-300" />
-              <span>Login with UID &amp; Password</span>
+              <span>
+                {googleLoading
+                  ? 'Connecting...'
+                  : 'Continue with Google (2,000,000 Coins)'}
+              </span>
             </button>
 
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMode(activeMode === 'uid' ? 'none' : 'uid');
+                  setErrorMsg('');
+                }}
+                className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-bold transition-colors ${
+                  activeMode === 'uid'
+                    ? 'border-[#F5CF74] bg-amber-400/15 text-[#F5CF74]'
+                    : 'border-white/12 bg-[#1A1822] text-slate-200 hover:border-amber-400/40'
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5 text-[#F5CF74]" />
+                <span>Sign In (UID)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMode(activeMode === 'register' ? 'none' : 'register');
+                  setErrorMsg('');
+                }}
+                className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-bold transition-colors ${
+                  activeMode === 'register'
+                    ? 'border-[#F5CF74] bg-amber-400/15 text-[#F5CF74]'
+                    : 'border-white/12 bg-[#1A1822] text-slate-200 hover:border-amber-400/40'
+                }`}
+              >
+                <UserPlus className="h-3.5 w-3.5 text-[#F5CF74]" />
+                <span>Create Account</span>
+              </button>
+            </div>
+
+            {errorMsg && activeMode === 'none' && (
+              <p className="rounded-xl bg-rose-500/15 px-3 py-2 text-center text-xs font-medium text-rose-300">
+                {errorMsg}
+              </p>
+            )}
+
+            {/* UID / Password Sign In */}
             <AnimatePresence initial={false}>
               {activeMode === 'uid' && (
                 <motion.form
@@ -230,11 +446,11 @@ export function LoginView({ onLogin }: LoginViewProps) {
                   onSubmit={handleUidLoginSubmit}
                   className="overflow-hidden"
                 >
-                  <div className="space-y-3 rounded-2xl border border-white/10 bg-[#140D28] p-4">
+                  <div className="space-y-3 rounded-2xl border border-amber-400/20 bg-[#0D0C10] p-4">
                     <div>
                       <label
                         htmlFor="login-uid-input"
-                        className="mb-1 block text-xs font-medium text-slate-300"
+                        className="mb-1 block text-xs font-medium text-amber-100/80"
                       >
                         User UID
                       </label>
@@ -243,15 +459,15 @@ export function LoginView({ onLogin }: LoginViewProps) {
                         type="text"
                         value={uidInput}
                         onChange={(e) => setUidInput(e.target.value)}
-                        placeholder="Enter your UID"
-                        className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#1B1333] px-3.5 font-mono text-sm text-white focus:border-pink-400 focus:outline-none"
+                        placeholder="Enter your UID (e.g. 6335528)"
+                        className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#16141C] px-3.5 font-mono text-sm text-white focus:border-[#F5CF74] focus:outline-none"
                       />
                     </div>
 
                     <div>
                       <label
                         htmlFor="login-password-input"
-                        className="mb-1 block text-xs font-medium text-slate-300"
+                        className="mb-1 block text-xs font-medium text-amber-100/80"
                       >
                         Password
                       </label>
@@ -261,7 +477,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
                         value={passwordInput}
                         onChange={(e) => setPasswordInput(e.target.value)}
                         placeholder="Enter password"
-                        className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#1B1333] px-3.5 text-sm text-white focus:border-pink-400 focus:outline-none"
+                        className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#16141C] px-3.5 text-sm text-white focus:border-[#F5CF74] focus:outline-none"
                       />
                     </div>
 
@@ -269,9 +485,120 @@ export function LoginView({ onLogin }: LoginViewProps) {
 
                     <button
                       type="submit"
-                      className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-pink-500/25"
+                      className="aurevo-gold-btn flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-5 py-2.5 text-sm font-extrabold"
                     >
-                      <span>Login with UID</span>
+                      <span>Sign In</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </motion.form>
+              )}
+
+              {/* Create Account with Profile Setup + Language + Country */}
+              {activeMode === 'register' && (
+                <motion.form
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  onSubmit={handleCreateAccountSubmit}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-3 rounded-2xl border border-amber-400/20 bg-[#0D0C10] p-4">
+                    <div className="flex items-center gap-3">
+                      <AvatarBadge
+                        name={regName || 'Aurevo'}
+                        avatarId={regAvatar}
+                        size="md"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-[#F5CF74]">Profile Setup</p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {AVATAR_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => setRegAvatar(preset.id)}
+                              title={preset.label}
+                              className={`h-6 w-6 rounded-full bg-gradient-to-tr ${preset.gradient} transition ${
+                                regAvatar === preset.id
+                                  ? 'ring-2 ring-[#F5CF74] ring-offset-2 ring-offset-[#0D0C10]'
+                                  : 'opacity-70 hover:opacity-100'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-amber-100/80">
+                        Choose a Username
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        placeholder="e.g. DreamStar"
+                        className="min-h-[42px] w-full rounded-xl border border-white/15 bg-[#16141C] px-3.5 text-sm text-white focus:border-[#F5CF74] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-amber-100/80">
+                          Email or Phone (opt)
+                        </label>
+                        <input
+                          type="text"
+                          value={regEmailOrPhone}
+                          onChange={(e) => setRegEmailOrPhone(e.target.value)}
+                          placeholder="Email / Phone"
+                          className="min-h-[40px] w-full rounded-xl border border-white/15 bg-[#16141C] px-3 text-xs text-white focus:border-[#F5CF74] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-amber-100/80">
+                          Country
+                        </label>
+                        <div className="relative">
+                          <Globe className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#F5CF74]" />
+                          <select
+                            value={regCountry}
+                            onChange={(e) => setRegCountry(e.target.value)}
+                            className="min-h-[40px] w-full rounded-xl border border-white/15 bg-[#16141C] pl-8 pr-2 text-xs text-white focus:border-[#F5CF74] focus:outline-none"
+                          >
+                            {COUNTRY_OPTIONS.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.flag} {c.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-amber-100/80">
+                        Password
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="Min 3 characters"
+                        className="min-h-[42px] w-full rounded-xl border border-white/15 bg-[#16141C] px-3.5 text-sm text-white focus:border-[#F5CF74] focus:outline-none"
+                      />
+                    </div>
+
+                    {errorMsg && <p className="text-xs text-rose-400">{errorMsg}</p>}
+
+                    <button
+                      type="submit"
+                      className="aurevo-gold-btn flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-5 py-2.5 text-sm font-extrabold"
+                    >
+                      <span>Create &amp; Enter AUREVO</span>
                       <ArrowRight className="h-4 w-4" />
                     </button>
                   </div>
@@ -281,6 +608,21 @@ export function LoginView({ onLogin }: LoginViewProps) {
           </div>
         </div>
       </motion.div>
+
+      {googleLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#09090C]/85 backdrop-blur-md"
+        >
+          <div className="aurevo-gold-border flex flex-col items-center gap-3 rounded-3xl bg-[#131217]/95 px-8 py-6 shadow-2xl">
+            <Loader2 className="h-9 w-9 animate-spin text-[#F5CF74]" />
+            <p className="font-display text-sm font-bold tracking-wide text-[#F5CF74]">
+              Entering AUREVO...
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

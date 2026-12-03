@@ -19,20 +19,27 @@ export function RewardsSection({
 }: RewardsSectionProps) {
   const [shareFeedback, setShareFeedback] = useState('');
 
-  const totalDailyCoins = dailyTasks.reduce((sum, t) => sum + t.reward, 0);
-  const claimedDailyCoins = dailyTasks
-    .filter((t) => t.claimed)
-    .reduce((sum, t) => sum + t.reward, 0);
+  const safeTasks = Array.isArray(dailyTasks) ? dailyTasks : [];
+  const safeSharesCount =
+    typeof shareReward?.sharesCount === 'number' && Number.isFinite(shareReward.sharesCount)
+      ? shareReward.sharesCount
+      : 0;
+  const safeTotalEarned =
+    typeof shareReward?.totalEarned === 'number' && Number.isFinite(shareReward.totalEarned)
+      ? shareReward.totalEarned
+      : 0;
+
+  const totalDailyCoins = safeTasks.reduce((sum, t) => sum + (Number(t?.reward) || 0), 0);
+  const claimedDailyCoins = safeTasks
+    .filter((t) => t?.claimed)
+    .reduce((sum, t) => sum + (Number(t?.reward) || 0), 0);
 
   const handleShareClick = async () => {
-    const inviteText =
-      uid === '100001'
-        ? 'Join me on Zariya Live Voice Party Room and win coins: https://zariya.app/'
-        : `Join me on Zariya Live Voice Party Room! Use my UID ${uid} and win coins: https://zariya.app/?ref=${uid}`;
+    const inviteText = `Join me on Yami Star Live Voice Party Room! Use my UID ${uid} and win coins: https://yamistar.app/?ref=${uid}`;
     try {
       if (navigator.share) {
         await navigator.share({
-          title: 'Zariya - Live Voice Party Room',
+          title: 'Yami Star - Live Voice Party Room',
           text: inviteText,
         });
       } else if (navigator.clipboard?.writeText) {
@@ -57,18 +64,16 @@ export function RewardsSection({
               <Share2 className="h-4 w-4" />
               <span>Invite &amp; Win</span>
             </span>
-            {uid !== '100001' && (
-              <span className="font-mono text-xs text-slate-300 tabular-nums">
-                UID: {uid}
-              </span>
-            )}
+            <span className="font-mono text-xs text-slate-300 tabular-nums">
+              UID: {uid}
+            </span>
           </div>
 
           <h3 className="font-display text-xl font-bold text-white">
             1 Person Share = Win 1,000,000 Coins
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-slate-300">
-            Apna Zariya invite link kisi 1 dost ko share karein aur turant{' '}
+            Apna Yami Star invite link kisi 1 dost ko share karein aur turant{' '}
             <span className="font-mono font-bold text-amber-300 tabular-nums">1,000,000</span>{' '}
             coins jeetein.
           </p>
@@ -77,13 +82,13 @@ export function RewardsSection({
             <div>
               <p className="text-slate-400">Friends Shared</p>
               <p className="font-mono text-base font-bold text-white tabular-nums">
-                {shareReward.sharesCount}
+                {safeSharesCount}
               </p>
             </div>
             <div className="text-right">
               <p className="text-slate-400">Total Won</p>
               <p className="font-mono text-base font-bold text-amber-300 tabular-nums">
-                {shareReward.totalEarned.toLocaleString()}
+                {safeTotalEarned.toLocaleString()}
               </p>
             </div>
           </div>
@@ -118,8 +123,9 @@ export function RewardsSection({
         </div>
 
         <div className="space-y-2.5">
-          {dailyTasks.map((task) => {
-            const isReady = task.progress >= task.target && !task.claimed;
+          {safeTasks.map((task) => {
+            const rewardAmount = Number(task?.reward) || 0;
+            const isReady = (task.progress ?? 0) >= (task.target ?? 1) && !task.claimed;
             return (
               <div
                 key={task.id}
@@ -141,12 +147,12 @@ export function RewardsSection({
                     onClick={() => onClaimTask(task.id)}
                     className={`inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 font-mono text-xs font-bold tabular-nums transition-transform active:scale-95 ${
                       isReady
-                        ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#0F0A1E] shadow'
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-[#080316] shadow'
                         : 'border border-amber-400/30 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20'
                     }`}
                   >
                     <Coins className="h-3.5 w-3.5" />
-                    <span>+{task.reward.toLocaleString()}</span>
+                    <span>+{rewardAmount.toLocaleString()}</span>
                   </button>
                 )}
               </div>

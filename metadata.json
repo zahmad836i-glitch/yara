@@ -1,6 +1,8 @@
 {
-  "name": "Zariya - Live Voice Party Room",
-  "description": "A mobile-first Urdu and English live voice party room experience for music, poetry, gaming, and late-night conversations.",
-  "requestFramePermissions": [],
+  "name": "Yami Star - Live Voice Party Room",
+  "description": "Yami Star is a mobile-first live voice party room and social gaming app for music, poetry, and real-time voice conversations.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
   "majorCapabilities": []
 }

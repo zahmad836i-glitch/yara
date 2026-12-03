@@ -1,0 +1,411 @@
+{
+  "entities": {
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private user account data including PII and wallet balances, owned strictly by the authenticated Firebase user.",
+      "type": "object",
+      "properties": {
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "yamiUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "avatar": { "type": "string", "minLength": 1, "maxLength": 50000 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "coins": { "type": "number" },
+        "rechargeCoins": { "type": "number", "description": "Coin seller dedicated Recharge Vault balance used exclusively for IDs Recharge." },
+        "diamonds": { "type": "number" },
+        "gems": { "type": "number" },
+        "totalRecharged": { "type": "number" },
+        "vipLevel": { "type": "number", "description": "Legacy zero field (VIP removed across all accounts)" },
+        "charm": { "type": "number" },
+        "familyId": { "type": "string", "maxLength": 64 },
+        "familyName": { "type": "string", "maxLength": 40 },
+        "familyColor": { "type": "string", "enum": ["red", "gold", "pink"] },
+        "level": { "type": "number" },
+        "xp": { "type": "number" },
+        "totalSentCoins": { "type": "number" },
+        "claimedLevelRewards": { "type": "array", "description": "Milestone levels (10..110) whose coin rewards have been claimed." },
+        "claimedRoomPolicyRewards": { "type": "array", "description": "Weekly Room Policy milestone claim keys claimed by the user." },
+        "bio": { "type": "string", "maxLength": 240 },
+        "cpPartner": { "type": "object" },
+        "walletPassword": { "type": "string", "maxLength": 32 },
+        "dailyTasks": { "type": "array" },
+        "dailyCheckin": { "type": "object" },
+        "shareReward": { "type": "object" },
+        "recentRoomIds": { "type": "array" },
+        "walletTransactions": { "type": "array" },
+        "coinTreeState": { "type": "object", "description": "Daily Coin Tree personal and roomowner task progress." },
+        "activeSessionId": { "type": "string", "maxLength": 128, "description": "Active device session token for single-device login enforcement." },
+        "cycleKey": { "type": "string", "maxLength": 32, "description": "Active 30-day sending & ranking reset cycle identifier." },
+        "country": { "type": "string", "maxLength": 40 },
+        "language": { "type": "string", "maxLength": 40 },
+        "isCoinSeller": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authUid", "yamiUid", "name", "avatar", "coins", "diamonds", "updatedAt"]
+    },
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Non-PII public user directory entry keyed by unique Yami Star UID for room badges and UID coin recharge lookup.",
+      "type": "object",
+      "properties": {
+        "yamiUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "avatar": { "type": "string", "minLength": 1, "maxLength": 50000 },
+        "vipLevel": { "type": "number", "description": "Legacy zero field" },
+        "level": { "type": "number" },
+        "coins": { "type": "number" },
+        "rechargeCoins": { "type": "number", "description": "Coin seller dedicated Recharge Vault balance used exclusively for IDs Recharge." },
+        "totalRecharged": { "type": "number" },
+        "charm": { "type": "number" },
+        "familyId": { "type": "string", "maxLength": 64 },
+        "familyName": { "type": "string", "maxLength": 40 },
+        "familyColor": { "type": "string", "enum": ["red", "gold", "pink"] },
+        "cpPartner": { "type": "object" },
+        "activeSessionId": { "type": "string", "maxLength": 128, "description": "Active device session token for single-device login enforcement." },
+        "cycleKey": { "type": "string", "maxLength": 32, "description": "Active 30-day sending & charm cycle identifier." },
+        "country": { "type": "string", "maxLength": 40 },
+        "language": { "type": "string", "maxLength": 40 },
+        "isCoinSeller": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["yamiUid", "authUid", "name", "avatar", "coins", "updatedAt"]
+    },
+    "VoiceRoomDoc": {
+      "title": "VoiceRoomDoc",
+      "description": "Shared live voice party room state synced across connected users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "topic": { "type": "string", "enum": ["Music", "Gaming", "Chatting", "Poetry", "Funny"] },
+        "subtitle": { "type": "string", "maxLength": 120 },
+        "hostId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hostAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "hostAvatar": { "type": "string", "minLength": 1, "maxLength": 50000 },
+        "hostVipLevel": { "type": "number" },
+        "hostFamilyName": { "type": "string", "maxLength": 40 },
+        "hostFamilyColor": { "type": "string", "enum": ["red", "gold", "pink"] },
+        "listenersCount": { "type": "number" },
+        "coinTreeCoins": { "type": "number", "description": "Accumulated 5% gift value coins in the room Coin Tree pool." },
+        "adminAuthUids": { "type": "array" },
+        "isLive": { "type": "boolean" },
+        "isPrivate": { "type": "boolean" },
+        "country": { "type": "string", "maxLength": 40 },
+        "language": { "type": "string", "maxLength": 40 },
+        "raisedHandUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "topic", "hostId", "hostUid", "hostAuthUid", "hostName", "isLive", "isPrivate", "updatedAt"]
+    },
+    "RoomMessageDoc": {
+      "title": "RoomMessageDoc",
+      "description": "Real-time chat message inside a live voice room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "senderUid": { "type": "string", "maxLength": 64 },
+        "senderAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "senderAvatar": { "type": "string", "maxLength": 50000 },
+        "senderVipLevel": { "type": "number" },
+        "senderFamilyName": { "type": "string", "maxLength": 40 },
+        "senderFamilyColor": { "type": "string", "enum": ["red", "gold", "pink"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "timestamp": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["chat", "system", "gift"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderId", "senderAuthUid", "senderName", "text", "type", "createdAt"]
+    },
+    "FamilyDoc": {
+      "title": "FamilyDoc",
+      "description": "Voice party family group with leader, honor points, level, and color theme.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "tag": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "slogan": { "type": "string", "maxLength": 120 },
+        "leaderUid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "leaderAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nameColor": { "type": "string", "enum": ["red", "gold", "pink"] },
+        "level": { "type": "number" },
+        "points": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "tag", "leaderUid", "leaderAuthUid", "nameColor", "level", "points", "updatedAt"]
+    },
+    "RechargeDoc": {
+      "title": "RechargeDoc",
+      "description": "Coin transfer record sent to a user UID so the recipient receives coins in real time.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "fromAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "toAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "creditType": { "type": "string", "enum": ["recharge", "diamonds", "recharge_vault"] },
+        "time": { "type": "string", "maxLength": 32 },
+        "claimed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "fromAuthUid", "toUid", "toAuthUid", "toName", "amount", "claimed", "createdAt"]
+    },
+    "VoicePeerDoc": {
+      "title": "VoicePeerDoc",
+      "description": "Active WebRTC voice participant presence and mute/speaking state inside a live voice room.",
+      "type": "object",
+      "properties": {
+        "peerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "yamiUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "seatNumber": { "type": "number" },
+        "onMic": { "type": "boolean" },
+        "isMuted": { "type": "boolean" },
+        "isSpeaking": { "type": "boolean" },
+        "heartbeatMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["peerId", "roomId", "authUid", "yamiUid", "name", "seatNumber", "onMic", "isMuted", "isSpeaking", "updatedAt"]
+    },
+    "VoiceSignalDoc": {
+      "title": "VoiceSignalDoc",
+      "description": "WebRTC offer, answer, and ICE candidate signaling packet exchanged via Firestore between peers in a live room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromPeerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toPeerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["offer", "answer", "candidate"] },
+        "sdpType": { "type": "string", "maxLength": 20 },
+        "sdp": { "type": "string", "maxLength": 20000 },
+        "candidate": { "type": "string", "maxLength": 2000 },
+        "sdpMid": { "type": "string", "maxLength": 64 },
+        "sdpMLineIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "fromPeerId", "fromAuthUid", "toPeerId", "toAuthUid", "kind", "createdAt"]
+    },
+    "GameStateDoc": {
+      "title": "GameStateDoc",
+      "description": "Shared live state, round counter, jackpot pool, betting pools, and current-round outcome for each party game.",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string", "enum": ["delicious", "luck77", "greedy_box", "fruit", "racing", "rocket", "olympus", "dragon_tiger", "teenpatti", "ludo", "turntable", "smash_egg", "lucky_bag"] },
+        "roundNum": { "type": "number" },
+        "jackpot": { "type": "number" },
+        "history": { "type": "array", "description": "Up to 24 recent round outcome tokens." },
+        "pools": { "type": "object", "description": "Live coin totals bet per option/slot in the active round." },
+        "roundBets": { "type": "object", "description": "Map of yamiUid to active round bettor entry with bet and win amounts." },
+        "recentWinners": { "type": "array", "description": "Active round winner entries shown once per settlement." },
+        "lastWinUid": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastWinName": { "type": "string", "maxLength": 60 },
+        "lastWinBet": { "type": "number" },
+        "lastWinAmount": { "type": "number" },
+        "lastWinLabel": { "type": "string", "maxLength": 80 },
+        "lastWinRound": { "type": "number" },
+        "roundSeed": { "type": "number" },
+        "phaseStartedAtMs": { "type": "number" },
+        "updatedByAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameId", "roundNum", "jackpot", "history", "pools", "lastWinAmount", "updatedByAuthUid", "updatedAt"]
+    },
+    "GameRankingDoc": {
+      "title": "GameRankingDoc",
+      "description": "Public non-PII global leaderboard entry for a player's cumulative game winnings.",
+      "type": "object",
+      "properties": {
+        "yamiUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "avatar": { "type": "string", "minLength": 1, "maxLength": 50000 },
+        "vipLevel": { "type": "number" },
+        "totalWon": { "type": "number" },
+        "bestWin": { "type": "number" },
+        "winsCount": { "type": "number" },
+        "lastGame": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "cycleKey": { "type": "string", "maxLength": 32, "description": "30-day leaderboard cycle identifier." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["yamiUid", "authUid", "name", "avatar", "totalWon", "bestWin", "winsCount", "lastGame", "updatedAt"]
+    },
+    "UserGameStatsDoc": {
+      "title": "UserGameStatsDoc",
+      "description": "Owner-only persistent per-user game statistics, daily winnings per game, and recent bet logs.",
+      "type": "object",
+      "properties": {
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "yamiUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "todayDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "todayWinByGame": { "type": "object", "description": "Map of gameId to coins won today." },
+        "totalBet": { "type": "number" },
+        "totalWon": { "type": "number" },
+        "gamesPlayed": { "type": "number" },
+        "recentBets": { "type": "array", "description": "Up to 15 most recent bet/win records." },
+        "cycleKey": { "type": "string", "maxLength": 32, "description": "30-day stats cycle identifier." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authUid", "yamiUid", "todayDate", "todayWinByGame", "totalBet", "totalWon", "gamesPlayed", "updatedAt"]
+    },
+    "RoomContributionDoc": {
+      "title": "RoomContributionDoc",
+      "description": "Public per-room gift & coin sending totals aggregated by local Daily, Weekly, and Monthly windows.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "yamiUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "avatar": { "type": "string", "minLength": 1, "maxLength": 50000 },
+        "vipLevel": { "type": "number" },
+        "level": { "type": "number" },
+        "dailyKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dailyTotal": { "type": "number" },
+        "weeklyKey": { "type": "string", "minLength": 7, "maxLength": 10, "pattern": "^[0-9]{4}-W[0-9]{2}$" },
+        "weeklyTotal": { "type": "number" },
+        "monthlyKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "monthlyTotal": { "type": "number" },
+        "cycleKey": { "type": "string", "maxLength": 32, "description": "30-day sending reset cycle identifier." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "roomId", "yamiUid", "authUid", "name", "avatar",
+        "dailyKey", "dailyTotal", "weeklyKey", "weeklyTotal", "monthlyKey", "monthlyTotal", "updatedAt"
+      ]
+    },
+    "DirectMessageDoc": {
+      "title": "DirectMessageDoc",
+      "description": "Cross-user direct message stored in Firestore between authenticated Yami Star users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "fromAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "fromAvatar": { "type": "string", "minLength": 1, "maxLength": 50000 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "toAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "time": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "fromAuthUid", "fromName", "fromAvatar", "toUid", "toAuthUid", "text", "createdAt"]
+    },
+    "FriendDoc": {
+      "title": "FriendDoc",
+      "description": "Authenticated user's friend connection stored in Cloud Firestore for cross-device friends list and online status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerAuthUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "friendUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "friendAuthUid": { "type": "string", "maxLength": 128 },
+        "friendName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "friendAvatar": { "type": "string", "minLength": 1, "maxLength": 50000 },
+        "friendVipLevel": { "type": "number" },
+        "status": { "type": "string", "enum": ["accepted", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerAuthUid", "ownerUid", "friendUid", "friendName", "friendAvatar", "status", "createdAt", "updatedAt"]
+    },
+    "GameHistoryDoc": {
+      "title": "GameHistoryDoc",
+      "description": "Immutable per-round game history log with server verification token and net coin delta.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "yamiUid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameId": { "type": "string", "enum": ["delicious", "luck77", "greedy_box", "fruit", "racing", "rocket", "olympus", "dragon_tiger", "teenpatti", "ludo", "turntable", "smash_egg", "lucky_bag"] },
+        "roundNum": { "type": "number" },
+        "bet": { "type": "number" },
+        "win": { "type": "number" },
+        "net": { "type": "number" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "serverVerified": { "type": "boolean" },
+        "receiptToken": { "type": "string", "maxLength": 160 },
+        "cycleKey": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authUid", "yamiUid", "gameId", "roundNum", "bet", "win", "net", "label", "serverVerified", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{authUid}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner-only private user profile and wallet balances."
+    },
+    "/publicUsers/{yamiUid}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Public directory of active user UIDs without PII."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/VoiceRoomDoc" },
+      "description": "Live voice party rooms synced in real time."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessageDoc" },
+      "description": "Chat messages inside a live voice room."
+    },
+    "/rooms/{roomId}/voicePeers/{peerId}": {
+      "schema": { "$ref": "#/entities/VoicePeerDoc" },
+      "description": "Active WebRTC voice peers in a live voice room."
+    },
+    "/rooms/{roomId}/voiceSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/VoiceSignalDoc" },
+      "description": "WebRTC SDP/ICE signaling records between room peers."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/FamilyDoc" },
+      "description": "Voice party family groups and honor rankings."
+    },
+    "/recharges/{rechargeId}": {
+      "schema": { "$ref": "#/entities/RechargeDoc" },
+      "description": "UID coin & diamond gift transfers between users."
+    },
+    "/gameStates/{gameId}": {
+      "schema": { "$ref": "#/entities/GameStateDoc" },
+      "description": "Shared live state, round counter, pools, and history for each party game."
+    },
+    "/gameRankings/{yamiUid}": {
+      "schema": { "$ref": "#/entities/GameRankingDoc" },
+      "description": "Global Game Top Ranking leaderboard synced across all players."
+    },
+    "/userGameStats/{authUid}": {
+      "schema": { "$ref": "#/entities/UserGameStatsDoc" },
+      "description": "Owner-only persistent per-user daily game winnings and play statistics."
+    },
+    "/roomContributions/{docId}": {
+      "schema": { "$ref": "#/entities/RoomContributionDoc" },
+      "description": "Live room daily, weekly, and monthly gift/coin contribution totals per user and room."
+    },
+    "/directMessages/{dmId}": {
+      "schema": { "$ref": "#/entities/DirectMessageDoc" },
+      "description": "Private direct messages synced between authenticated Yami Star users."
+    },
+    "/friends/{friendshipId}": {
+      "schema": { "$ref": "#/entities/FriendDoc" },
+      "description": "Owner-scoped friends list synced across devices."
+    },
+    "/gameHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/GameHistoryDoc" },
+      "description": "Owner-scoped immutable game round history with server verification receipt."
+    }
+  }
+}

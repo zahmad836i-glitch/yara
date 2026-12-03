@@ -1,7 +1,6 @@
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, Star, Unlock } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { UserProfile } from '../types';
-import { calculateVipLevel } from '../utils/vip';
 
 interface VipWalletLockScreenProps {
   user: UserProfile;
@@ -13,8 +12,8 @@ interface VipWalletLockScreenProps {
 
 export function VipWalletLockScreen({
   user,
-  title = 'VIP Wallet Locked',
-  subtitle = 'Enter your VIP Wallet password to view balances, convert coins, or recharge.',
+  title = 'Wallet Locked',
+  subtitle = 'Enter your Wallet Lock password to view balances, convert coins, or send.',
   onUnlock,
   onResetWalletPassword,
 }: VipWalletLockScreenProps) {
@@ -26,16 +25,14 @@ export function VipWalletLockScreen({
   const [newWalletPass, setNewWalletPass] = useState('');
   const [confirmWalletPass, setConfirmWalletPass] = useState('');
 
-  const vipLevel = calculateVipLevel(user.totalRecharged ?? 0, user.uid);
-
   const handleUnlockSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!passInput.trim()) {
-      setError('Please enter your VIP Wallet password.');
+      setError('Please enter your Wallet Lock password.');
       return;
     }
     if (passInput.trim() !== (user.walletPassword || '')) {
-      setError('Incorrect VIP Wallet password.');
+      setError('Incorrect Wallet Lock password.');
       return;
     }
     setError('');
@@ -51,11 +48,11 @@ export function VipWalletLockScreen({
       return;
     }
     if (newWalletPass.trim().length < 4) {
-      setError('New VIP Wallet password must be at least 4 characters.');
+      setError('New Wallet Lock password must be at least 4 characters.');
       return;
     }
     if (newWalletPass.trim() !== confirmWalletPass.trim()) {
-      setError('New VIP Wallet password and confirm password do not match.');
+      setError('New Wallet Lock password and confirm password do not match.');
       return;
     }
     setError('');
@@ -74,14 +71,7 @@ export function VipWalletLockScreen({
           <Lock className="h-7 w-7" />
         </div>
 
-        {vipLevel >= 1 && (
-          <span className="mt-3 inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-            <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-            <span>VIP {vipLevel} Protected</span>
-          </span>
-        )}
-
-        <h3 className="mt-2 font-display text-lg font-extrabold text-white">{title}</h3>
+        <h3 className="mt-3 font-display text-lg font-extrabold text-white">{title}</h3>
         <p className="mt-1 text-xs leading-relaxed text-slate-300">{subtitle}</p>
       </div>
 
@@ -89,21 +79,21 @@ export function VipWalletLockScreen({
         <form onSubmit={handleUnlockSubmit} className="space-y-3">
           <div>
             <label
-              htmlFor="vip-wallet-unlock-pass"
+              htmlFor="wallet-lock-unlock-pass"
               className="mb-1.5 block text-xs font-medium text-slate-300"
             >
-              VIP Wallet Password
+              Wallet Lock Password
             </label>
             <div className="relative">
               <input
-                id="vip-wallet-unlock-pass"
+                id="wallet-lock-unlock-pass"
                 type={showPass ? 'text' : 'password'}
                 value={passInput}
                 onChange={(e) => {
                   setPassInput(e.target.value);
                   setError('');
                 }}
-                placeholder="Enter VIP Wallet password"
+                placeholder="Enter Wallet Lock password"
                 autoFocus
                 className="min-h-[46px] w-full rounded-xl border border-white/15 bg-[#120C24] pl-4 pr-11 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
               />
@@ -129,7 +119,7 @@ export function VipWalletLockScreen({
             className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-4 text-sm font-bold text-white shadow-lg shadow-pink-500/20"
           >
             <Unlock className="h-4 w-4" />
-            <span>Unlock VIP Wallet</span>
+            <span>Unlock Wallet</span>
           </button>
 
           <button
@@ -140,14 +130,14 @@ export function VipWalletLockScreen({
             }}
             className="w-full py-1 text-center text-xs font-medium text-amber-300 hover:text-amber-200"
           >
-            Forgot VIP Wallet Password? Reset with Account Password
+            Forgot Wallet Password? Reset with Account Password
           </button>
         </form>
       ) : (
         <form onSubmit={handleResetSubmit} className="space-y-3">
           <div className="flex items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/10 px-3 py-2 text-xs text-violet-200">
             <ShieldCheck className="h-4 w-4 shrink-0 text-violet-300" />
-            <span>Verify your account login password to set a new VIP Wallet password.</span>
+            <span>Verify your account login password to set a new Wallet Lock password.</span>
           </div>
 
           <div>
@@ -172,7 +162,7 @@ export function VipWalletLockScreen({
               htmlFor="wallet-reset-new-pass"
               className="mb-1 block text-xs font-medium text-slate-300"
             >
-              New VIP Wallet Password
+              New Wallet Lock Password
             </label>
             <input
               id="wallet-reset-new-pass"
@@ -189,7 +179,7 @@ export function VipWalletLockScreen({
               htmlFor="wallet-reset-confirm-pass"
               className="mb-1 block text-xs font-medium text-slate-300"
             >
-              Confirm VIP Wallet Password
+              Confirm Wallet Lock Password
             </label>
             <input
               id="wallet-reset-confirm-pass"

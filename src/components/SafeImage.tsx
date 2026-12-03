@@ -1,5 +1,5 @@
 import { Radio } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface SafeImageProps {
   src: string;
@@ -10,6 +10,10 @@ interface SafeImageProps {
 
 export function SafeImage({ src, alt, className = '', fallbackTitle }: SafeImageProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
 
   if (hasError || !src) {
     return (
@@ -32,6 +36,7 @@ export function SafeImage({ src, alt, className = '', fallbackTitle }: SafeImage
       onError={() => setHasError(true)}
       className={className}
       loading="lazy"
+      decoding="async"
     />
   );
 }

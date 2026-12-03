@@ -1,0 +1,22 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "presence": {
+      ".read": "auth != null",
+      "$zariyaUid": {
+        ".read": "auth != null",
+        ".write": "auth != null && (data.child('authUid').val() === auth.uid || (!data.exists() && newData.child('authUid').val() === auth.uid))",
+        ".validate": "newData.hasChildren(['uid', 'authUid', 'name', 'online', 'lastSeen']) && newData.child('uid').isString() && newData.child('authUid').val() === auth.uid && newData.child('name').isString() && newData.child('name').val().length <= 60 && newData.child('online').isBoolean()"
+      }
+    },
+    "gameLobbies": {
+      ".read": "auth != null",
+      "$gameId": {
+        ".read": "auth != null",
+        ".write": "auth != null && newData.child('updatedByAuthUid').val() === auth.uid",
+        ".validate": "newData.hasChildren(['gameId', 'roundNum', 'status', 'updatedByAuthUid', 'updatedAt']) && newData.child('gameId').val() === $gameId && newData.child('roundNum').isNumber() && newData.child('status').isString()"
+      }
+    }
+  }
+}

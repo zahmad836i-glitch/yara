@@ -6,6 +6,7 @@ interface AvatarBadgeProps {
   name: string;
   avatarId: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  vipLevel?: number;
   isSpeaking?: boolean;
   isMuted?: boolean;
   className?: string;
@@ -19,23 +20,45 @@ const SIZE_CLASSES: Record<NonNullable<AvatarBadgeProps['size']>, string> = {
   xl: 'w-20 h-20 text-2xl',
 };
 
+function getVipRingClass(vipLevel = 0): string {
+  if (vipLevel >= 7) {
+    return 'ring-2 ring-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.65)]';
+  }
+  if (vipLevel >= 6) {
+    return 'ring-2 ring-cyan-300 shadow-[0_0_14px_rgba(56,189,248,0.55)]';
+  }
+  if (vipLevel >= 5) {
+    return 'ring-2 ring-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.45)]';
+  }
+  if (vipLevel >= 3) {
+    return 'ring-2 ring-violet-400/90 shadow-md';
+  }
+  if (vipLevel >= 1) {
+    return 'ring-2 ring-pink-400/80 shadow-md';
+  }
+  return 'ring-2 ring-white/15 shadow-md';
+}
+
 export function AvatarBadge({
   name,
   avatarId,
   size = 'md',
+  vipLevel = 0,
   isSpeaking = false,
   isMuted = false,
   className = '',
 }: AvatarBadgeProps) {
   const [imgError, setImgError] = useState(false);
-  const preset = AVATAR_PRESETS.find((item) => item.id === avatarId) || AVATAR_PRESETS[0];
+  const safeName = typeof name === 'string' && name.trim() ? name : 'User';
+  const safeAvatarId = typeof avatarId === 'string' && avatarId.trim() ? avatarId : 'violet-rose';
+  const preset = AVATAR_PRESETS.find((item) => item.id === safeAvatarId) || AVATAR_PRESETS[0];
   const isCustomImage =
     !imgError &&
-    (avatarId.startsWith('data:image/') ||
-      avatarId.startsWith('http://') ||
-      avatarId.startsWith('https://'));
+    (safeAvatarId.startsWith('data:image/') ||
+      safeAvatarId.startsWith('http://') ||
+      safeAvatarId.startsWith('https://'));
 
-  const initials = name
+  const initials = safeName
     .trim()
     .split(/\s+/)
     .slice(0, 2)
@@ -50,19 +73,31 @@ export function AvatarBadge({
           className="animate-voice-ring absolute -inset-1 rounded-full bg-gradient-to-tr from-violet-500 via-pink-500 to-rose-400 opacity-70 blur-[1px]"
         />
       )}
+      {vipLevel >= 6 && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute -inset-[3px] rounded-full opacity-75 blur-[2px] ${
+            vipLevel >= 7
+              ? 'bg-gradient-to-tr from-amber-300 via-orange-400 to-rose-500'
+              : 'bg-gradient-to-tr from-cyan-300 via-indigo-400 to-fuchsia-400'
+          }`}
+        />
+      )}
       <div
-        className={`relative flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br ${preset.gradient} font-display font-bold text-white shadow-md ring-2 ring-white/15 ${SIZE_CLASSES[size]}`}
+        className={`relative flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br ${preset.gradient} font-display font-bold text-white ${getVipRingClass(
+          vipLevel
+        )} ${SIZE_CLASSES[size]}`}
       >
         {isCustomImage ? (
           <img
-            src={avatarId}
-            alt={name}
+            src={safeAvatarId}
+            alt={safeName}
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
             className="h-full w-full object-cover"
           />
         ) : (
-          <span>{initials || 'Z'}</span>
+          <span>{initials || 'Y'}</span>
         )}
       </div>
       {isMuted && (

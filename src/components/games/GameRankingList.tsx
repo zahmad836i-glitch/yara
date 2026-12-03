@@ -1,6 +1,6 @@
 import { Coins, Crown, Medal, Trophy } from 'lucide-react';
 import { GameRankEntry } from '../../types';
-import { getNameColorClass } from '../../utils/vip';
+import { format30DayResetCountdown, getCurrent30DayCycleKey } from '../../utils/storage';
 import { AvatarBadge } from '../AvatarBadge';
 
 interface GameRankingListProps {
@@ -14,20 +14,28 @@ export function GameRankingList({
   compact = false,
   onSelectEntry,
 }: GameRankingListProps) {
-  const sorted = [...ranking].sort((a, b) => b.totalWon - a.totalWon);
+  const currentCycleKey = getCurrent30DayCycleKey();
+  const sorted = [...ranking]
+    .filter((e) => e.cycleKey === currentCycleKey && e.totalWon > 0)
+    .sort((a, b) => b.totalWon - a.totalWon);
 
   return (
     <div className="glass-surface rounded-3xl p-4 sm:p-5">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Trophy className="h-5 w-5 text-amber-300" />
           <h3 className="font-display text-base font-bold text-white sm:text-lg">
             Game Top Ranking
           </h3>
         </div>
-        <span className="text-xs text-slate-400 tabular-nums">
-          {sorted.length} {sorted.length === 1 ? 'winner' : 'winners'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200 tabular-nums">
+            30d Reset: {format30DayResetCountdown()}
+          </span>
+          <span className="text-xs text-slate-400 tabular-nums">
+            {sorted.length} {sorted.length === 1 ? 'winner' : 'winners'}
+          </span>
+        </div>
       </div>
 
       {sorted.length === 0 ? (
@@ -42,7 +50,7 @@ export function GameRankingList({
         <div className={compact ? 'max-h-72 space-y-2 overflow-y-auto' : 'space-y-2.5'}>
           {sorted.slice(0, 15).map((entry, idx) => {
             const rank = idx + 1;
-            const entryNameColor = getNameColorClass(entry.vipLevel ?? 0, entry.uid, 'text-white');
+            const entryNameColor = rank === 1 ? 'text-amber-100' : 'text-white';
             return (
               <div
                 key={entry.uid}

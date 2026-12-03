@@ -1,11 +1,22 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { Coins, Crown, Sparkles, Trophy } from 'lucide-react';
+import { Coins, Crown, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import {
+  computeSyncedRemainingSeconds,
+  seededRandom,
+  useFirebaseGameRoom,
+  WIN_BOOST_FACTOR,
+} from '../../services/firebaseGames';
+import { GameRankEntry } from '../../types';
+import { GameRoundResultOverlay } from './GameRoundResultOverlay';
+import { GameWinnersStrip } from './GameWinnersStrip';
 
 interface TeenPattiGameProps {
   coins: number;
+  userUid?: string;
   userName: string;
-  isRedUser?: boolean;
+  userAvatar?: string;
+  ranking?: GameRankEntry[];
   onBalanceDelta: (delta: number) => void;
   onGamePlayed: () => void;
 }
@@ -44,9 +55,9 @@ const BASE_CHIP_AMOUNTS = [
   { label: '1M', value: 1_000_000 },
 ];
 
-const VIP_15M_CHIP = { label: '15M', value: 15_000_000 };
+const STAR_15M_CHIP = { label: '15M', value: 15_000_000 };
 
-function dealHands(): { player: CardItem[]; boss: CardItem[] } {
+function dealHands(seed?: number): { player: CardItem[]; boss: CardItem[] } {
   const deck: CardItem[] = [];
   for (const suit of SUITS) {
     for (let r = 2; r <= 14; r += 1) {
@@ -54,7 +65,8 @@ function dealHands(): { player: CardItem[]; boss: CardItem[] } {
     }
   }
   for (let i = deck.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const rnd = seed !== undefined ? seededRandom(seed, i) : Math.random();
+    const j = Math.floor(rnd * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
   return {
@@ -137,11 +149,33 @@ function PlayingCard({ card, hidden }: { card: CardItem | null; hidden: boolean 
 
 export function TeenPattiGame({
   coins,
+  userUid,
   userName,
-  isRedUser = false,
+  userAvatar,
+  ranking,
   onBalanceDelta,
   onGamePlayed,
 }: TeenPattiGameProps) {
+  const {
+    isFirebaseLive,
+    roundNum,
+    history,
+    roundBettors,
+    settledRoundBettors,
+    recentWinners,
+    todayWin,
+    roundSeed,
+    phaseStartedAtMs,
+    isOnline,
+    recordBet,
+    recordSettlement,
+  } = useFirebaseGameRoom({
+    gameId: 'teenpatti',
+    userUid,
+    userName,
+    userAvatar,
+  });
+
   const [selectedChip, setSelectedChip] = useState(5_000);
   const [autoRepeat, setAutoRepeat] = useState(false);
   const [bets, setBets] = useState<Record<BetSide, number>>({
@@ -152,15 +186,13 @@ export function TeenPattiGame({
   const [phase, setPhase] = useState<'betting' | 'dealing' | 'result'>('betting');
   const [countdown, setCountdown] = useState(8);
   const [hands, setHands] = useState<{ player: CardItem[]; boss: CardItem[] }>(() => dealHands());
-  const [history, setHistory] = useState<Array<'P' | 'B'>>(['P', 'B', 'P', 'P', 'B']);
-  const [todayWin, setTodayWin] = useState(0);
-  const [roundNum, setRoundNum] = useState(312);
   const [winnerBanner, setWinnerBanner] = useState<{
     winnerName: string | null;
     sideLabel: string;
     handName: string;
     prize: number;
-    hadBet: boolean;
+    cost: number;
+    settledRound: number;
   } | null>(null);
 
   const betsRef = useRef<Record<BetSide, number>>({ player: 0, boss: 0, pairplus: 0 });
@@ -168,6 +200,11 @@ export function TeenPattiGame({
   const coinsRef = useRef(coins);
   const autoRef = useRef(autoRepeat);
   const userNameRef = useRef(userName);
+  const roundSeedRef = useRef(roundSeed);
+  const isFirebaseLiveRef = useRef(isFirebaseLive);
+  const roundNumRef = useRef(roundNum);
+  const phaseStartedAtMsRef = useRef(phaseStartedAtMs);
+  const isOnlineRef = useRef(isOnline);
 
   useEffect(() => {
     coinsRef.current = coins;
@@ -181,15 +218,23 @@ export function TeenPattiGame({
     userNameRef.current = userName;
   }, [userName]);
 
+  roundSeedRef.current = roundSeed;
+  isFirebaseLiveRef.current = isFirebaseLive;
+  roundNumRef.current = roundNum;
+  phaseStartedAtMsRef.current = phaseStartedAtMs;
+  isOnlineRef.current = isOnline;
+
   useEffect(() => {
     let timerId: number | null = null;
 
     if (phase === 'betting') {
       setWinnerBanner(null);
-      const nextHands = dealHands();
+      const nextHands = dealHands(
+        isFirebaseLiveRef.current ? roundSeedRef.current : undefined
+      );
       setHands(nextHands);
 
-      if (autoRef.current) {
+      if (autoRef.current && isOnlineRef.current && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         const template = lastBetsRef.current;
         const cost = template.player + template.boss + template.pairplus;
         if (cost > 0 && coinsRef.current >= cost) {
@@ -197,10 +242,17 @@ export function TeenPattiGame({
           onGamePlayed();
           betsRef.current = { ...template };
           setBets({ ...template });
+          (['player', 'boss', 'pairplus'] as BetSide[]).forEach((s) => {
+            if (template[s] > 0) recordBet(s, template[s]);
+          });
         }
       }
 
-      let sec = 8;
+      let sec = computeSyncedRemainingSeconds(
+        phaseStartedAtMsRef.current,
+        8,
+        isFirebaseLiveRef.current
+      );
       setCountdown(sec);
       timerId = window.setInterval(() => {
         sec -= 1;
@@ -224,46 +276,50 @@ export function TeenPattiGame({
         const myBets = betsRef.current;
         const totalPlaced = myBets.player + myBets.boss + myBets.pairplus;
 
-        let myPayout = 0;
+        let basePayout = 0;
         if (winSide === 'player' && myBets.player > 0) {
-          myPayout += myBets.player * 2;
+          basePayout += myBets.player * 2;
         }
         if (winSide === 'boss' && myBets.boss > 0) {
-          myPayout += myBets.boss * 2;
+          basePayout += myBets.boss * 2;
         }
         if (myBets.pairplus > 0 && (pEval.tier >= 3 || bEval.tier >= 3)) {
-          myPayout += myBets.pairplus * 5;
+          basePayout += myBets.pairplus * 4;
         }
-
-        if (myPayout > 0) {
-          onBalanceDelta(myPayout);
-          setTodayWin((prev) => prev + myPayout);
-          setWinnerBanner({
-            winnerName: userNameRef.current,
-            sideLabel: playerWins ? 'Raja Wins' : 'Rani Wins',
-            handName: winEval.name,
-            prize: myPayout,
-            hadBet: true,
-          });
-        } else {
-          setWinnerBanner({
-            winnerName: null,
-            sideLabel: playerWins ? 'Raja Wins' : 'Rani Wins',
-            handName: winEval.name,
-            prize: 0,
-            hadBet: totalPlaced > 0,
-          });
-        }
+        const myPayout = basePayout > 0 ? Math.floor(basePayout * WIN_BOOST_FACTOR) : 0;
 
         const historyTag: 'P' | 'B' = playerWins ? 'P' : 'B';
-        setHistory((prev) => [historyTag, ...prev].slice(0, 10));
+        const settledRound = roundNumRef.current;
+
+        if (myPayout > 0 && isOnlineRef.current && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          onBalanceDelta(myPayout);
+        }
+
+        setWinnerBanner({
+          winnerName: myPayout > 0 ? userNameRef.current : null,
+          sideLabel: playerWins ? 'Raja Wins' : 'Rani Wins',
+          handName: winEval.name,
+          prize: myPayout,
+          cost: totalPlaced,
+          settledRound,
+        });
+
+        recordSettlement({
+          expectedRoundNum: settledRound,
+          resultToken: historyTag,
+          advanceRound: true,
+          clearPools: true,
+          betAmount: totalPlaced,
+          winAmount: myPayout,
+          winLabel: `${playerWins ? 'Raja' : 'Rani'} · ${winEval.name}`,
+        });
+
         betsRef.current = { player: 0, boss: 0, pairplus: 0 };
         setBets({ player: 0, boss: 0, pairplus: 0 });
         setPhase('result');
       }, 900);
     } else if (phase === 'result') {
       timerId = window.setTimeout(() => {
-        setRoundNum((prev) => prev + 1);
         setPhase('betting');
       }, 3200);
     }
@@ -279,6 +335,7 @@ export function TeenPattiGame({
   const totalRoundBet = bets.player + bets.boss + bets.pairplus;
 
   const placeBet = (side: BetSide) => {
+    if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
     if (phase !== 'betting') return;
     if (!Number.isFinite(selectedChip) || selectedChip <= 0) return;
     const currentTotal =
@@ -289,6 +346,7 @@ export function TeenPattiGame({
     if (currentTotal === 0) {
       onGamePlayed();
     }
+    recordBet(side, selectedChip);
     const next = {
       ...betsRef.current,
       [side]: betsRef.current[side] + selectedChip,
@@ -311,7 +369,7 @@ export function TeenPattiGame({
             <Crown className="h-4 w-4 text-amber-300" />
             <span className="font-display font-bold text-white">Teen Patti</span>
             <span className="font-mono text-[11px] text-emerald-200/80 tabular-nums">
-              #{roundNum} · Up to {isRedUser ? '15M' : '1M'} · No Limit
+              #{roundNum} · Up to 15M · No Limit
             </span>
           </div>
           <span className="rounded-lg bg-black/35 px-2.5 py-1 font-mono text-xs font-bold text-amber-300 tabular-nums">
@@ -380,7 +438,7 @@ export function TeenPattiGame({
           >
             <span className="text-xs font-bold text-amber-200">Color / Seq</span>
             <span className="font-mono text-[11px] font-bold text-amber-300 tabular-nums">
-              {bets.pairplus > 0 ? bets.pairplus.toLocaleString() : '5x'}
+              {bets.pairplus > 0 ? bets.pairplus.toLocaleString() : '4x'}
             </span>
           </button>
 
@@ -404,7 +462,7 @@ export function TeenPattiGame({
         {/* Active Player Bet Row (only if placed) */}
         {totalRoundBet > 0 && (
           <div className="mt-2.5 flex items-center justify-between rounded-xl bg-black/35 px-3 py-1.5 text-xs">
-            <span className={`font-bold ${isRedUser ? 'text-red-400' : 'text-white'}`}>
+            <span className="font-bold text-white">
               {userName}
             </span>
             <span className="font-mono font-bold text-amber-300 tabular-nums">
@@ -431,47 +489,34 @@ export function TeenPattiGame({
         {/* Center Winner Overlay */}
         <AnimatePresence>
           {phase === 'result' && winnerBanner && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.88 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.92 }}
-              className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#091D16]/90 p-4 text-center backdrop-blur-md"
-            >
-              <div className="mb-1.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 text-[#0F0A1E]">
-                <Trophy className="h-5 w-5" />
-              </div>
-              <p className="text-xs font-bold text-emerald-300">
-                {winnerBanner.sideLabel} · {winnerBanner.handName}
-              </p>
-
-              {winnerBanner.winnerName ? (
-                <>
-                  <h3
-                    className={`mt-0.5 font-display text-2xl font-extrabold ${
-                      isRedUser ? 'text-red-500' : 'text-white'
-                    }`}
-                  >
-                    {winnerBanner.winnerName}
-                  </h3>
-                  <p className="mt-1 font-mono text-sm font-bold text-amber-300 tabular-nums">
-                    +{winnerBanner.prize.toLocaleString()} Coins
-                  </p>
-                </>
-              ) : (
-                <p className="mt-1.5 text-xs font-medium text-slate-300">
-                  {winnerBanner.hadBet
-                    ? 'No winning bet this round'
-                    : 'No bets placed this round'}
-                </p>
-              )}
-            </motion.div>
+            <GameRoundResultOverlay
+              roundNum={winnerBanner.settledRound}
+              resultEmoji="🃏"
+              resultLabel={`${winnerBanner.sideLabel} · ${winnerBanner.handName}`}
+              earnings={winnerBanner.prize}
+              cost={winnerBanner.cost}
+              userName={userName}
+              userAvatar={userAvatar}
+              userUid={userUid}
+              ranking={ranking}
+              roundBettors={settledRoundBettors.map((b) => ({
+                uid: b.uid,
+                name: b.name,
+                avatar: b.avatar,
+                amount: b.win > 0 ? b.win : b.bet,
+                betAmount: b.bet,
+                winAmount: b.win,
+                isMe: b.uid === userUid,
+              }))}
+              durationSeconds={3}
+            />
           )}
         </AnimatePresence>
       </div>
 
-      {/* Chips (5K to 1M, plus 15M for special account) */}
-      <div className={`grid gap-2 ${isRedUser ? 'grid-cols-5' : 'grid-cols-4'}`}>
-        {(isRedUser ? [...BASE_CHIP_AMOUNTS, VIP_15M_CHIP] : BASE_CHIP_AMOUNTS).map((chip) => (
+      {/* Chips (5K to 15M) */}
+      <div className="grid grid-cols-5 gap-2">
+        {[...BASE_CHIP_AMOUNTS, STAR_15M_CHIP].map((chip) => (
           <button
             key={chip.label}
             type="button"
@@ -515,6 +560,12 @@ export function TeenPattiGame({
           <span>{autoRepeat ? 'Auto On' : 'Auto'}</span>
         </button>
       </div>
+
+      <GameWinnersStrip
+        roundBettors={roundBettors}
+        recentWinners={recentWinners}
+        currentUid={userUid}
+      />
     </div>
   );
 }

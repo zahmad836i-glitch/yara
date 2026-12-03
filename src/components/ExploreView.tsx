@@ -1,365 +1,665 @@
+import { motion } from 'motion/react';
 import {
   Award,
-  Cherry,
+  Calendar,
+  ChevronRight,
   Crown,
-  Gamepad2,
-  Rocket,
+  Flame,
+  Globe,
+  Headphones,
+  Medal,
   Shield,
-  Spade,
   Sparkles,
-  UserCheck,
-  UserPlus,
-  Wallet,
-  Zap,
+  Trophy,
+  Users,
 } from 'lucide-react';
-import { useState } from 'react';
-import { SPOTLIGHT_HOSTS } from '../data/seedData';
-import { DailyTaskItem, FamilyNameColor, GameRankEntry, ShareRewardState } from '../types';
-import { getFamilyBadgeClass } from '../utils/vip';
+import { useMemo, useState } from 'react';
+import {
+  AUREVO_ACHIEVEMENTS,
+  AUREVO_EVENTS,
+  COUNTRY_OPTIONS,
+  LANGUAGE_OPTIONS,
+} from '../data/seedData';
+import {
+  FamilyGroup,
+  GameRankEntry,
+  RoomContributionEntry,
+  UidDirectoryEntry,
+  UserProfile,
+  VoiceRoom,
+} from '../types';
+import { computeSenderLevelProgress } from '../utils/level';
+import {
+  format30DayResetCountdown,
+  getLocalDateKey,
+  getLocalMonthKey,
+} from '../utils/storage';
+import {
+  formatMillionLabel,
+  getNameColorClass,
+  getVipBadgeClass,
+} from '../utils/vip';
 import { AvatarBadge } from './AvatarBadge';
-import { GameRankingList } from './games/GameRankingList';
-import { GameId } from './games/PartyGamesModal';
-import { RewardsSection } from './RewardsSection';
-import { PreviewProfileTarget, UserProfilePreviewModal } from './UserProfilePreviewModal';
+import { SafeImage } from './SafeImage';
 
 interface ExploreViewProps {
-  uid: string;
-  level: number;
-  xp: number;
-  familyName?: string;
-  familyColor?: FamilyNameColor;
+  user: UserProfile;
+  rooms: VoiceRoom[];
+  directory: UidDirectoryEntry[];
+  families: FamilyGroup[];
   gameRanking: GameRankEntry[];
-  followedHostIds: string[];
-  dailyTasks: DailyTaskItem[];
-  shareReward: ShareRewardState;
-  onToggleFollow: (hostId: string) => void;
-  onOpenGame: (game: GameId) => void;
-  onOpenWallet: () => void;
+  roomContributions: RoomContributionEntry[];
+  onOpenRoom: (room: VoiceRoom) => void;
+  onCreateRoomClick: () => void;
   onOpenFamily: () => void;
-  onClaimTask: (taskId: DailyTaskItem['id']) => void;
-  onShareInvite: () => void;
+  onOpenVip: () => void;
 }
 
-type GameCenterFilter = 'All' | 'Greedy' | 'Slots' | 'TeenPatti';
-
-interface GameCenterItem {
-  id: GameId;
-  title: string;
-  subtitle: string;
-  categories: Exclude<GameCenterFilter, 'All'>[];
-  gradient: string;
-  badgeText: string;
-}
-
-const GAME_CENTER_ITEMS: GameCenterItem[] = [
-  {
-    id: 'fruit',
-    title: 'Fruit Party',
-    subtitle: 'Jackpot 40x Arcade',
-    categories: ['Greedy', 'Slots'],
-    gradient: 'from-violet-600 via-fuchsia-600 to-rose-500',
-    badgeText: 'HOT',
-  },
-  {
-    id: 'rocket',
-    title: 'Rocket',
-    subtitle: 'Space Crash Auto',
-    categories: ['Greedy'],
-    gradient: 'from-slate-800 via-indigo-700 to-sky-500',
-    badgeText: 'CRASH',
-  },
-  {
-    id: 'olympus',
-    title: 'GatesOfOlympus',
-    subtitle: 'Zeus Lightning 25x',
-    categories: ['Slots'],
-    gradient: 'from-amber-500 via-orange-600 to-purple-800',
-    badgeText: 'ZEUS',
-  },
-  {
-    id: 'teenpatti',
-    title: 'Teen Patti',
-    subtitle: 'Raja vs Rani 3-Card',
-    categories: ['TeenPatti'],
-    gradient: 'from-emerald-600 via-teal-700 to-amber-500',
-    badgeText: '3-CARD',
-  },
-];
-
-const GAME_FILTERS: GameCenterFilter[] = ['All', 'Greedy', 'Slots', 'TeenPatti'];
+type LeaderboardPeriod = 'daily' | 'monthly';
+type LeaderboardCategory = 'wealth' | 'charm' | 'family';
 
 export function ExploreView({
-  uid,
-  level,
-  xp,
-  familyName,
-  familyColor,
+  user,
+  rooms,
+  directory,
+  families,
   gameRanking,
-  followedHostIds,
-  dailyTasks,
-  shareReward,
-  onToggleFollow,
-  onOpenGame,
-  onOpenWallet,
+  roomContributions,
+  onOpenRoom,
+  onCreateRoomClick,
   onOpenFamily,
-  onClaimTask,
-  onShareInvite,
+  onOpenVip,
 }: ExploreViewProps) {
-  const [filter, setFilter] = useState<GameCenterFilter>('All');
-  const [previewProfile, setPreviewProfile] = useState<PreviewProfileTarget | null>(null);
+  const [period, setPeriod] = useState<LeaderboardPeriod>('daily');
+  const [rankKind, setRankKind] = useState<LeaderboardCategory>('wealth');
+  const [selectedCountry, setSelectedCountry] = useState<string>('Global');
+  const [selectedLanguage, setSelectedLanguage] = useState<string>('All');
+  const [registeredEventIds, setRegisteredEventIds] = useState<string[]>([]);
+  const [exploreNotice, setExploreNotice] = useState('');
 
-  const visibleGames =
-    filter === 'All'
-      ? GAME_CENTER_ITEMS
-      : GAME_CENTER_ITEMS.filter((g) => g.categories.includes(filter));
+  const todayKey = getLocalDateKey();
+  const monthKey = getLocalMonthKey();
+
+  const filteredRooms = useMemo(() => {
+    return rooms.filter((r) => {
+      if (!r.isLive) return false;
+      const roomCountry = r.country || 'Global';
+      const roomLang = r.language || 'English';
+      const matchCountry = selectedCountry === 'Global' || roomCountry === selectedCountry;
+      const matchLang = selectedLanguage === 'All' || roomLang === selectedLanguage;
+      return matchCountry && matchLang;
+    });
+  }, [rooms, selectedCountry, selectedLanguage]);
+
+  const wealthLeaderboard = useMemo(() => {
+    const byUid = new Map<
+      string,
+      { uid: string; name: string; avatar: string; vipLevel: number; score: number }
+    >();
+
+    roomContributions.forEach((c) => {
+      const score =
+        period === 'daily'
+          ? c.dailyKey === todayKey
+            ? c.dailyTotal
+            : 0
+          : c.monthlyKey === monthKey
+            ? c.monthlyTotal
+            : 0;
+      if (score <= 0) return;
+      const prev = byUid.get(c.yamiUid);
+      byUid.set(c.yamiUid, {
+        uid: c.yamiUid,
+        name: c.name,
+        avatar: c.avatar,
+        vipLevel: c.vipLevel ?? 0,
+        score: (prev?.score ?? 0) + score,
+      });
+    });
+
+    if (byUid.size === 0) {
+      directory.forEach((d) => {
+        const val = period === 'daily' ? Math.floor((d.totalRecharged ?? 0) * 0.15) : d.totalRecharged ?? 0;
+        if (val > 0) {
+          byUid.set(d.uid, {
+            uid: d.uid,
+            name: d.name,
+            avatar: d.avatar,
+            vipLevel: d.vipLevel ?? 0,
+            score: val,
+          });
+        }
+      });
+      gameRanking.forEach((g) => {
+        if (g.totalWon > 0) {
+          const prev = byUid.get(g.uid);
+          byUid.set(g.uid, {
+            uid: g.uid,
+            name: g.name,
+            avatar: g.avatar,
+            vipLevel: g.vipLevel ?? 0,
+            score: (prev?.score ?? 0) + g.totalWon,
+          });
+        }
+      });
+    }
+
+    return Array.from(byUid.values())
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 12);
+  }, [roomContributions, directory, gameRanking, period, todayKey, monthKey]);
+
+  const charmLeaderboard = useMemo(() => {
+    return [...directory]
+      .filter((d) => (d.charm ?? 0) > 0)
+      .sort((a, b) => (b.charm ?? 0) - (a.charm ?? 0))
+      .slice(0, 12)
+      .map((d) => ({
+        uid: d.uid,
+        name: d.name,
+        avatar: d.avatar,
+        vipLevel: d.vipLevel ?? 0,
+        score: d.charm ?? 0,
+      }));
+  }, [directory]);
+
+  const activeList = rankKind === 'wealth' ? wealthLeaderboard : charmLeaderboard;
+  const levelProgress = computeSenderLevelProgress(user.totalSentCoins ?? 0);
+  const currentLevel = Math.max(user.level, levelProgress.level);
+
+  const handleRegisterEvent = (evtId: string, title: string) => {
+    if (registeredEventIds.includes(evtId)) {
+      const targetRoom = rooms.find((r) => r.isLive);
+      if (targetRoom) {
+        onOpenRoom(targetRoom);
+      } else {
+        onCreateRoomClick();
+      }
+      return;
+    }
+    setRegisteredEventIds((prev) => [...prev, evtId]);
+    setExploreNotice(`Registered for ${title}. You will be notified when stage opens.`);
+    window.setTimeout(() => setExploreNotice(''), 3200);
+  };
 
   return (
-    <div className="min-h-full pb-6">
-      <header className="sticky top-0 z-30 border-b border-white/8 bg-[#0F0A1E]/88 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <h1 className="font-display text-xl font-bold text-white">Game Center</h1>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenFamily}
-              className={`flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold ${
-                familyName || uid === '100001'
-                  ? getFamilyBadgeClass(
-                      uid === '100001' ? 'red' : familyColor,
-                      uid === '100001' ? 'Jutt' : familyName
-                    )
-                  : 'border-white/15 bg-white/8 text-pink-200 hover:bg-white/15'
-              }`}
-            >
-              <Shield className="h-4 w-4" />
-              <span>{uid === '100001' ? 'Jutt' : familyName || 'Family'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenWallet}
-              className="flex min-h-[38px] items-center gap-2 rounded-xl border border-cyan-400/25 bg-cyan-400/10 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-400/20"
-            >
-              <Wallet className="h-4 w-4 text-cyan-300" />
-              <span>Wallet</span>
-            </button>
+    <div className="min-h-full bg-[#09090C] pb-10 text-[#F7F4EC]">
+      <header className="sticky top-0 z-30 border-b border-amber-400/15 bg-[#09090C]/92 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-400/10 text-[#F5CF74]">
+              <Globe className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="font-display text-lg font-extrabold tracking-tight text-white">
+                Explore AUREVO
+              </h1>
+              <p className="text-[11px] text-amber-200/70">
+                Events · Global Leaderboards · Countries
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenVip}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 text-xs font-bold text-[#F5CF74] transition hover:bg-amber-400/20"
+          >
+            <Crown className="h-3.5 w-3.5" />
+            <span>VIP Center</span>
+          </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-7 px-4 pt-5 sm:px-6">
-        {/* Game Center Player Rank Banner (matching Screenshot 3) */}
-        <section className="rounded-3xl border border-violet-400/25 bg-gradient-to-r from-[#5B21B6]/70 via-[#4C1D95]/70 to-[#3B0764]/80 p-5 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-amber-300/40 bg-gradient-to-br from-slate-800 to-indigo-950 text-amber-300 shadow-lg">
-                <Award className="h-7 w-7" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-display text-base font-extrabold text-white">
-                    Zariya Player
-                  </h2>
-                  <span className="rounded-md bg-white/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-200 tabular-nums">
-                    Lv.{level}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-2 w-36 overflow-hidden rounded-full bg-black/35">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-300 to-pink-400"
-                    style={{ width: `${Math.max(8, xp)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
+      <main className="mx-auto max-w-6xl space-y-6 px-4 pt-4 sm:px-6">
+        {exploreNotice && (
+          <div className="rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-200">
+            {exploreNotice}
+          </div>
+        )}
 
-            <button
-              type="button"
-              onClick={onOpenWallet}
-              className="flex items-center gap-2.5 rounded-2xl border border-white/15 bg-black/25 px-4 py-2.5 text-left transition-colors hover:bg-black/40"
-            >
-              <div>
-                <p className="text-[11px] text-purple-200">Play Games to Win Coins</p>
-                <p className="font-display text-xs font-bold text-amber-300">Open Wallet →</p>
-              </div>
-            </button>
+        {/* 1. Events Hero & Upcoming Events */}
+        <section aria-label="Global Events" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-[#F5CF74]" />
+              <h2 className="font-display text-base font-extrabold text-white sm:text-lg">
+                Global Events
+              </h2>
+            </div>
+            <span className="font-mono text-[11px] text-amber-300/80">
+              Cycle {format30DayResetCountdown()}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {AUREVO_EVENTS.map((evt, idx) => {
+              const isRegistered = registeredEventIds.includes(evt.id);
+              return (
+                <motion.div
+                  key={evt.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: idx * 0.05 }}
+                  className={`relative flex flex-col justify-between overflow-hidden rounded-3xl border border-amber-400/25 bg-gradient-to-br ${evt.accent} bg-[#131217] p-4 shadow-xl`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-black/40 px-2 py-0.5 text-[10px] font-bold text-[#F5CF74]">
+                        <Sparkles className="h-3 w-3" />
+                        <span>{evt.scheduleLabel}</span>
+                      </span>
+                      <span className="text-[11px] font-semibold text-stone-300">{evt.country}</span>
+                    </div>
+                    <h3 className="mt-2.5 font-display text-lg font-black text-white">
+                      {evt.title}
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-stone-300">{evt.subtitle}</p>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                    <span className="font-mono text-[11px] font-bold text-[#F5CF74]">
+                      {evt.rewardLabel}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRegisterEvent(evt.id, evt.title)}
+                      className={`min-h-[36px] rounded-xl px-3.5 text-xs font-extrabold transition active:scale-95 ${
+                        isRegistered
+                          ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                          : 'aurevo-gold-btn'
+                      }`}
+                    >
+                      {isRegistered ? 'Enter Stage' : 'Register Now'}
+                    </button>
+                  </div>
+                </motion.div>
+              );
+            })}
           </div>
         </section>
 
-        {/* Game Center Category Tabs + App-Icon Grid */}
-        <section>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        {/* 2. Country & Language Rooms Filter */}
+        <section
+          aria-label="Country and Language Discovery"
+          className="rounded-3xl border border-amber-400/20 bg-[#131217] p-4 sm:p-5"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-extrabold text-white">
+                Country &amp; Language Rooms
+              </h2>
+              <p className="text-xs text-stone-400">
+                Connect with international 16-seat voice stages
+              </p>
+            </div>
+            <span className="rounded-xl border border-amber-400/25 bg-black/40 px-2.5 py-1 font-mono text-[11px] font-bold text-[#F5CF74] tabular-nums">
+              {filteredRooms.length} Live
+            </span>
+          </div>
+
+          <div className="no-scrollbar flex gap-2 overflow-x-auto pb-2">
+            {COUNTRY_OPTIONS.map((c) => {
+              const active = selectedCountry === c.code;
+              return (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => setSelectedCountry(c.code)}
+                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                    active
+                      ? 'border-[#F5CF74] bg-amber-400/15 text-[#F5CF74]'
+                      : 'border-white/10 bg-black/30 text-stone-300 hover:border-amber-400/35'
+                  }`}
+                >
+                  <span>{c.flag}</span>
+                  <span>{c.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedLanguage('All')}
+              className={`min-h-[34px] shrink-0 rounded-lg border px-3 text-[11px] font-bold transition ${
+                selectedLanguage === 'All'
+                  ? 'border-[#F5CF74] bg-amber-400/20 text-[#F5CF74]'
+                  : 'border-white/10 bg-black/25 text-stone-400 hover:text-white'
+              }`}
+            >
+              All Languages
+            </button>
+            {LANGUAGE_OPTIONS.map((lang) => {
+              const active = selectedLanguage === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  onClick={() => setSelectedLanguage(lang.code)}
+                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition ${
+                    active
+                      ? 'border-[#F5CF74] bg-amber-400/20 text-[#F5CF74]'
+                      : 'border-white/10 bg-black/25 text-stone-400 hover:text-white'
+                  }`}
+                >
+                  <span>{lang.flag}</span>
+                  <span>{lang.nativeLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredRooms.length === 0 ? (
+            <div className="mt-4 flex flex-col items-center justify-center rounded-2xl border border-white/8 bg-black/35 px-4 py-7 text-center">
+              <Headphones className="mb-2 h-7 w-7 text-[#F5CF74]" />
+              <p className="font-display text-sm font-bold text-white">
+                No rooms active in {selectedCountry} / {selectedLanguage}
+              </p>
+              <p className="mt-1 text-xs text-stone-400">
+                Launch a 16-seat voice party room for this region right now.
+              </p>
+              <button
+                type="button"
+                onClick={onCreateRoomClick}
+                className="aurevo-gold-btn mt-3 min-h-[40px] rounded-xl px-4 text-xs font-extrabold"
+              >
+                Host 16-Seat Room
+              </button>
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredRooms.slice(0, 6).map((room) => (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() => onOpenRoom(room)}
+                  className="flex items-center gap-3 rounded-2xl border border-amber-400/15 bg-black/40 p-2.5 text-left transition hover:border-amber-400/45"
+                >
+                  <SafeImage
+                    src={room.coverImage}
+                    alt={room.name}
+                    fallbackTitle={room.name}
+                    className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-black text-[#F5CF74]">
+                        <Flame className="h-2.5 w-2.5" />
+                        LIVE
+                      </span>
+                      <span className="truncate text-[10px] font-semibold text-stone-400">
+                        {room.country || 'Global'} · {room.language || 'English'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate font-display text-sm font-bold text-white">
+                      {room.name}
+                    </p>
+                    <p className="truncate text-[11px] text-stone-400">
+                      Host: {room.hostName} · {room.listenersCount} online
+                    </p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-amber-300/70" />
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* 3. Global Leaderboards (Daily / Monthly) */}
+        <section
+          aria-label="Global Leaderboards"
+          className="rounded-3xl border border-amber-400/20 bg-[#131217] p-4 sm:p-5"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Gamepad2 className="h-5 w-5 text-pink-400" />
-              <h2 className="font-display text-lg font-bold text-white">Featured Games</h2>
+              <Trophy className="h-5 w-5 text-[#F5CF74]" />
+              <h2 className="font-display text-base font-extrabold text-white">
+                Global Leaderboard
+              </h2>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              {GAME_FILTERS.map((tab) => {
-                const active = filter === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setFilter(tab)}
-                    className={`min-h-[36px] shrink-0 rounded-full px-4 text-xs font-bold transition-colors ${
-                      active
-                        ? 'bg-gradient-to-r from-fuchsia-500 to-pink-500 text-white shadow'
-                        : 'bg-white/10 text-slate-200 hover:bg-white/15'
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                );
-              })}
+            <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/45 p-1">
+              {(['daily', 'monthly'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPeriod(p)}
+                  className={`min-h-[34px] rounded-lg px-3.5 text-xs font-bold capitalize transition ${
+                    period === p
+                      ? 'aurevo-gold-btn'
+                      : 'text-stone-400 hover:text-white'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {visibleGames.map((item) => (
+          <div className="mb-3 grid grid-cols-3 gap-2">
+            {([
+              { id: 'wealth', label: 'Wealth Top' },
+              { id: 'charm', label: 'Charm Stars' },
+              { id: 'family', label: 'Top Families' },
+            ] as const).map((tab) => (
               <button
-                key={item.id}
+                key={tab.id}
                 type="button"
-                onClick={() => onOpenGame(item.id)}
-                className="group flex flex-col items-center rounded-3xl border border-white/10 bg-[#181030] p-4 text-center transition-transform hover:-translate-y-0.5 hover:border-pink-400/40 active:scale-[0.98]"
+                onClick={() => setRankKind(tab.id)}
+                className={`min-h-[38px] rounded-xl border text-xs font-bold transition ${
+                  rankKind === tab.id
+                    ? 'border-[#F5CF74]/60 bg-amber-400/15 text-[#F5CF74]'
+                    : 'border-white/10 bg-black/30 text-stone-400 hover:text-white'
+                }`}
               >
-                <div
-                  className={`relative flex aspect-square w-full max-w-[128px] items-center justify-center rounded-3xl bg-gradient-to-br ${item.gradient} text-white shadow-xl transition-transform duration-200 group-hover:scale-105`}
-                >
-                  {item.id === 'fruit' && <Cherry className="h-12 w-12 drop-shadow-lg" />}
-                  {item.id === 'rocket' && <Rocket className="h-12 w-12 drop-shadow-lg" />}
-                  {item.id === 'olympus' && (
-                    <div className="relative flex items-center justify-center">
-                      <Crown className="h-12 w-12 text-amber-200 drop-shadow-lg" />
-                      <Zap className="absolute -bottom-2 -right-2 h-6 w-6 text-yellow-300" />
-                    </div>
-                  )}
-                  {item.id === 'teenpatti' && <Spade className="h-12 w-12 drop-shadow-lg" />}
-
-                  <span className="absolute bottom-2 rounded-md bg-black/50 px-2 py-0.5 font-mono text-[10px] font-black tracking-wider text-amber-300 backdrop-blur-sm">
-                    {item.badgeText}
-                  </span>
-                </div>
-
-                <h3 className="mt-3 truncate font-display text-sm font-bold text-white">
-                  {item.title}
-                </h3>
-                <p className="mt-0.5 truncate text-[11px] text-slate-400">{item.subtitle}</p>
+                {tab.label}
               </button>
             ))}
           </div>
+
+          {rankKind === 'family' ? (
+            families.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-black/35 p-6 text-center">
+                <Shield className="mx-auto mb-2 h-6 w-6 text-[#F5CF74]" />
+                <p className="text-xs text-stone-300">No families created yet. Start the #1 Family!</p>
+                <button
+                  type="button"
+                  onClick={onOpenFamily}
+                  className="aurevo-gold-btn mt-3 min-h-[38px] rounded-xl px-4 text-xs font-extrabold"
+                >
+                  Open Families
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {families.slice(0, 10).map((fam, idx) => (
+                  <button
+                    key={fam.id}
+                    type="button"
+                    onClick={onOpenFamily}
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-400/15 bg-black/35 px-3.5 py-2.5 text-left hover:border-amber-400/40"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-black ${
+                          idx < 3
+                            ? 'aurevo-gold-btn'
+                            : 'bg-white/10 text-stone-300'
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-display text-sm font-bold text-white">
+                          {fam.name}
+                        </p>
+                        <p className="text-[11px] text-stone-400">
+                          Lv.{fam.level} · {fam.members.length} members
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono text-xs font-black text-[#F5CF74] tabular-nums">
+                      {formatMillionLabel(fam.points)} pts
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : activeList.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-black/35 p-6 text-center text-xs text-stone-400">
+              No leaderboard activity recorded yet for this window. Send gifts in a Party Room to claim #1!
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {activeList.map((entry, idx) => (
+                <div
+                  key={entry.uid}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/15 bg-black/35 px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-black ${
+                        idx === 0
+                          ? 'bg-gradient-to-br from-yellow-200 to-amber-500 text-black'
+                          : idx === 1
+                            ? 'bg-slate-200 text-slate-900'
+                            : idx === 2
+                              ? 'bg-amber-700 text-amber-100'
+                              : 'bg-white/10 text-stone-300'
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                    <AvatarBadge
+                      name={entry.name}
+                      avatarId={entry.avatar}
+                      size="sm"
+                      vipLevel={entry.vipLevel}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p
+                          className={`truncate font-display text-sm font-bold ${getNameColorClass(
+                            entry.vipLevel,
+                            entry.uid,
+                            'text-white'
+                          )}`}
+                        >
+                          {entry.name}
+                        </p>
+                        {entry.vipLevel > 0 && (
+                          <span
+                            className={`rounded px-1.5 py-0.2 font-mono text-[8px] font-black ${getVipBadgeClass(
+                              entry.vipLevel
+                            )}`}
+                          >
+                            VIP {entry.vipLevel}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-mono text-[10px] text-stone-400">UID {entry.uid}</p>
+                    </div>
+                  </div>
+                  <span className="font-mono text-xs font-black text-[#F5CF74] tabular-nums">
+                    {formatMillionLabel(entry.score)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
-        {/* Game Top Ranking Leaderboard */}
-        <GameRankingList
-          ranking={gameRanking}
-          onSelectEntry={(entry) =>
-            setPreviewProfile({
-              id: `usr-${entry.uid}`,
-              uid: entry.uid,
-              name: entry.name,
-              avatar: entry.avatar,
-              vipLevel: entry.vipLevel,
-              roleLabel: `${entry.lastGame} Winner`,
-              bio: `Total game winnings: ${entry.totalWon.toLocaleString()} coins (${entry.winsCount} wins)`,
-              level: Math.min(50, entry.winsCount),
-            })
-          }
-        />
-
-        {/* Rewards: 1 Person Share 1,000,000 & Daily Tasks 100,000 */}
-        <RewardsSection
-          uid={uid}
-          dailyTasks={dailyTasks}
-          shareReward={shareReward}
-          onClaimTask={onClaimTask}
-          onShareInvite={onShareInvite}
-        />
-
-        {/* Top Hosts */}
-        <section>
-          <div className="mb-3 flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-violet-400" />
-            <h2 className="font-display text-lg font-bold text-white">Top Voice Hosts</h2>
+        {/* 4. Achievements & User Levels */}
+        <section
+          aria-label="Achievements and User Levels"
+          className="rounded-3xl border border-amber-400/20 bg-[#131217] p-4 sm:p-5"
+        >
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Medal className="h-5 w-5 text-[#F5CF74]" />
+              <h2 className="font-display text-base font-extrabold text-white">
+                Achievements &amp; Level
+              </h2>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#F5CF74]">
+              <Award className="h-3.5 w-3.5" />
+              Lv.{currentLevel}
+            </span>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {SPOTLIGHT_HOSTS.map((host) => {
-              const isFollowing = followedHostIds.includes(host.id);
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {AUREVO_ACHIEVEMENTS.map((ach) => {
+              const currentMetric =
+                ach.metric === 'level'
+                  ? currentLevel
+                  : ach.metric === 'vip'
+                    ? user.vipLevel ?? 0
+                    : ach.metric === 'coinsSent'
+                      ? user.totalSentCoins ?? 0
+                      : user.charm ?? 0;
+              const unlocked = currentMetric >= ach.target;
+              const pct = Math.min(100, Math.round((currentMetric / Math.max(1, ach.target)) * 100));
               return (
                 <div
-                  key={host.id}
-                  className="glass-surface flex flex-col justify-between rounded-2xl p-4"
+                  key={ach.id}
+                  className={`rounded-2xl border p-3.5 ${
+                    unlocked
+                      ? 'border-amber-400/45 bg-amber-400/10'
+                      : 'border-white/10 bg-black/35'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewProfile({
-                        id: host.id,
-                        name: host.name,
-                        avatar: host.avatar,
-                        roleLabel: `${host.specialty} Host`,
-                        bio: `${host.handle} · ${host.specialty} Live Voice Host on Zariya`,
-                        followersLabel: host.followers,
-                        canFollow: true,
-                        isFollowing,
-                      })
-                    }
-                    className="flex w-full items-center gap-3 text-left transition-opacity hover:opacity-90"
-                  >
-                    <AvatarBadge name={host.name} avatarId={host.avatar} size="md" isSpeaking />
-                    <div className="min-w-0 flex-1">
-                      <h3 className="truncate font-display text-sm font-bold text-white">
-                        {host.name}
-                      </h3>
-                      <p className="truncate text-xs text-slate-400">{host.handle}</p>
-                      <p className="mt-0.5 text-xs text-pink-300">
-                        {host.specialty} ·{' '}
-                        <span className="font-mono tabular-nums">{host.followers}</span>
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onToggleFollow(host.id)}
-                    className={`mt-4 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-                      isFollowing
-                        ? 'border border-white/15 bg-white/8 text-slate-200 hover:bg-white/12'
-                        : 'bg-gradient-to-r from-[#7C3AED] to-[#EC4899] text-white hover:brightness-110'
-                    }`}
-                  >
-                    {isFollowing ? (
-                      <>
-                        <UserCheck className="h-3.5 w-3.5" />
-                        <span>Following</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="h-3.5 w-3.5" />
-                        <span>Follow</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xl">{ach.icon}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        unlocked
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-white/10 text-stone-400'
+                      }`}
+                    >
+                      {unlocked ? 'Unlocked' : `${pct}%`}
+                    </span>
+                  </div>
+                  <p className="mt-2 font-display text-sm font-bold text-white">{ach.title}</p>
+                  <p className="text-[11px] text-stone-400">{ach.subtitle}</p>
+                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#D4A037] to-[#F5CF74]"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
                 </div>
               );
             })}
           </div>
         </section>
-      </main>
 
-      <UserProfilePreviewModal
-        target={
-          previewProfile
-            ? {
-                ...previewProfile,
-                isFollowing: previewProfile.canFollow
-                  ? followedHostIds.includes(previewProfile.id)
-                  : undefined,
-              }
-            : null
-        }
-        onClose={() => setPreviewProfile(null)}
-        onToggleFollow={onToggleFollow}
-      />
+        {/* Community Link */}
+        <div className="flex items-center justify-between rounded-3xl border border-amber-400/20 bg-gradient-to-r from-[#1A1610] via-[#131217] to-[#131217] p-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-400/15 text-[#F5CF74]">
+              <Users className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="font-display text-sm font-extrabold text-white">
+                Global Families &amp; Guilds
+              </h3>
+              <p className="text-xs text-stone-400">
+                Join a family club or build your own international community
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenFamily}
+            className="aurevo-gold-btn min-h-[40px] shrink-0 rounded-xl px-4 text-xs font-extrabold"
+          >
+            Explore Families
+          </button>
+        </div>
+      </main>
     </div>
   );
 }
